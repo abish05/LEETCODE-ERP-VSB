@@ -28,6 +28,10 @@ export async function requireSuperAdmin(resource?: string) {
   return requireRole(["SUPER_ADMIN"], { resource });
 }
 
+export async function requireInstitutionReader(resource?: string) {
+  return requireRole(["SUPER_ADMIN", "ADMIN", "PRINCIPAL"], { resource });
+}
+
 export function ok<T>(data: T, init?: ResponseInit) {
   return NextResponse.json(data, init);
 }

@@ -34,6 +34,11 @@ const REASON_COPY: Record<string, { title: string; message: string }> = {
     message:
       "Your assigned role does not have permission to view this page or perform this action. Contact a Super Administrator if you need elevated access.",
   },
+  missing_department: {
+    title: "Department assignment required",
+    message:
+      "Your account role requires an assigned department before you can access the portal. Contact a Super Administrator to assign your department.",
+  },
 };
 
 export default async function AccessDeniedPage({

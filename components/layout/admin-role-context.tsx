@@ -8,6 +8,7 @@ export interface CurrentAdminInfo {
   name: string;
   email: string;
   role: AdminRole;
+  department: string | null;
 }
 
 const AdminRoleContext = createContext<CurrentAdminInfo | null>(null);
@@ -34,7 +35,8 @@ export function useCurrentAdmin(): CurrentAdminInfo {
       id: "",
       name: "Administrator",
       email: "",
-      role: "VIEWER_ADMIN",
+      role: "STAFF",
+      department: null,
     };
   }
   return ctx;

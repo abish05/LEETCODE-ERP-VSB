@@ -7,7 +7,7 @@ import {
   forbidden,
   handleError,
   ok,
-  requireAdmin,
+  requireInstitutionReader,
   unauthorized,
 } from "@/lib/api";
 import { getCurrentAdmin } from "@/lib/auth-guard";
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
 
 /** Sync history + how much of today's run is still outstanding. */
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireInstitutionReader("GET /api/sync");
   if (response) return response;
 
   try {

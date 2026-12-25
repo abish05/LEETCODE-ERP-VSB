@@ -9,6 +9,7 @@ import {
   requireAdmin,
   requireWriter,
 } from "@/lib/api";
+import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { buildUserOrderBy, buildUserWhere, USER_SELECT } from "@/lib/queries";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
@@ -28,12 +29,22 @@ const createSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
-    const where = buildUserWhere(searchParams);
+    const scope = await resolveDepartmentScope(
+      admin,
+      searchParams.get("department"),
+      "GET /api/users",
+    );
+    if (!scope.ok) return scope.response;
+
+    const where = applyDepartmentWhere(
+      buildUserWhere(searchParams),
+      scope.department,
+    );
     const orderBy = buildUserOrderBy(searchParams);
 
     // `pageSize=all` powers the exports, which need every matching row.

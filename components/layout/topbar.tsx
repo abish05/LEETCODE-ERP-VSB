@@ -74,9 +74,16 @@ export function Topbar({
           {canWriteData(admin.role) ? (
             <SyncButton className="hidden sm:inline-flex" />
           ) : (
-            <Badge variant="muted" className="hidden text-[10px] sm:inline-flex">
-              Read-only
-            </Badge>
+            <div className="hidden items-center gap-1.5 sm:inline-flex">
+              {admin.department ? (
+                <Badge variant="navy" className="text-[10px]">
+                  {admin.department}
+                </Badge>
+              ) : null}
+              <Badge variant="muted" className="text-[10px]">
+                Read-only
+              </Badge>
+            </div>
           )}
 
           <Button
@@ -113,9 +120,16 @@ export function Topbar({
                 <span className="block truncate text-xs text-muted-foreground">
                   {admin.email}
                 </span>
-                <Badge variant={roleMeta.badgeVariant} className="text-[10px]">
-                  {roleMeta.label}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={roleMeta.badgeVariant} className="text-[10px]">
+                    {roleMeta.label}
+                  </Badge>
+                  {admin.department ? (
+                    <Badge variant="outline" className="text-[10px]">
+                      {admin.department}
+                    </Badge>
+                  ) : null}
+                </div>
               </DropdownMenuLabel>
               {canViewSettings(admin.role) || canManageAdmins(admin.role) ? (
                 <DropdownMenuSeparator />

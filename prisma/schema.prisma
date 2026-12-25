@@ -42,7 +42,9 @@ enum NotificationType {
 enum AdminRole {
   SUPER_ADMIN
   ADMIN
-  VIEWER_ADMIN
+  PRINCIPAL
+  HOD
+  STAFF
 }
 
 enum AuditAction {
@@ -61,6 +63,8 @@ enum AuditAction {
   ADMIN_DELETED
   ACCESS_DENIED_RBAC
   SETTINGS_UPDATED
+  AUDIT_ARCHIVED_AND_CLEARED
+  DEPARTMENT_CORRECTION_EXECUTED
 }
 
 /// Authorized administrator account (Microsoft Entra ID; no public sign-up).
@@ -75,19 +79,24 @@ model Admin {
   entraOid      String?
   /// Immutable Microsoft Entra ID directory / tenant identifier (TID claim, GUID).
   entraTenantId String?
-  role          AdminRole @default(VIEWER_ADMIN)
+  role          AdminRole @default(STAFF)
+  /// Assigned department (normalized uppercase). Required for HOD and STAFF.
+  /// Null for institution-wide roles (SUPER_ADMIN, ADMIN, PRINCIPAL).
+  department    String?
   isActive      Boolean   @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   lastLoginAt   DateTime?
   lastActive    DateTime?
 
-  sessions     AdminSession[]
-  auditActors  AuditLog[]     @relation("AuditActor")
-  auditTargets AuditLog[]     @relation("AuditTarget")
+  sessions      AdminSession[]
+  auditActors   AuditLog[]     @relation("AuditActor")
+  auditTargets  AuditLog[]     @relation("AuditTarget")
+  auditArchives AuditArchive[] @relation("ArchiveActor")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
+  @@index([department])
   @@index([isActive])
   @@map("admins")
 }
@@ -131,6 +140,27 @@ model AuditLog {
   @@index([actorId])
   @@index([targetAdminId])
   @@map("audit_logs")
+}
+
+/// Durable archive preserving cleared audit log entries and who cleared them.
+/// Never deleted by audit-clear operations.
+model AuditArchive {
+  id              String    @id @default(cuid())
+  archivedAt      DateTime  @default(now())
+  clearedById     String?
+  clearedBy       Admin?    @relation("ArchiveActor", fields: [clearedById], references: [id], onDelete: SetNull)
+  clearedByEmail  String
+  clearedByRole   AdminRole
+  reason          String
+  recordCount     Int
+  filterSummary   Json?
+  archivedRecords Json
+  ipAddress       String?
+  userAgent       String?
+
+  @@index([archivedAt])
+  @@index([clearedById])
+  @@map("audit_archives")
 }
 
 /// One row per failed admin login. Read as a sliding window to lock out

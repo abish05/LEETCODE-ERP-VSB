@@ -8,16 +8,24 @@ import {
   requireAdmin,
   requireWriter,
 } from "@/lib/api";
+import { resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
+    const scope = await resolveDepartmentScope(
+      admin,
+      undefined,
+      "GET /api/notifications",
+    );
+    if (!scope.ok) return scope.response;
+
     const type = searchParams.get("type");
     const unreadOnly = searchParams.get("unread") === "true";
     const take = Math.min(
@@ -29,6 +37,10 @@ export async function GET(request: NextRequest) {
       where: {
         ...(type && type !== "all" ? { type: type as never } : {}),
         ...(unreadOnly ? { read: false } : {}),
+        // Department-scoped roles only see notifications for users in their department.
+        ...(scope.isScoped && scope.department
+          ? { user: { department: scope.department } }
+          : {}),
       },
       orderBy: { createdAt: "desc" },
       take,

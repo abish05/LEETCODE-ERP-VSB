@@ -48,8 +48,18 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     heading: "Analytics",
     items: [
-      { href: "/analytics", label: "Departments", icon: Building2 },
-      { href: "/analytics/staff", label: "Staff", icon: GraduationCap },
+      {
+        href: "/analytics",
+        label: "Departments",
+        icon: Building2,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
+      {
+        href: "/analytics/staff",
+        label: "Staff",
+        icon: GraduationCap,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
     ],
   },
   {

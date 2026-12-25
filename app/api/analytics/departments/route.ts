@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 
 import { handleError, ok, requireAdmin } from "@/lib/api";
+import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { findInactiveUserIds } from "@/lib/queries";
 import { INACTIVE_THRESHOLD_DAYS, SETTING_KEYS } from "@/lib/constants";
@@ -10,16 +11,26 @@ import { daysAgo, utcMidnight } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
+    const scope = await resolveDepartmentScope(
+      admin,
+      searchParams.get("department"),
+      "GET /api/analytics/departments",
+    );
+    if (!scope.ok) return scope.response;
+
     const roleParam = searchParams.get("role");
     const role =
       roleParam === "STUDENT" || roleParam === "STAFF" ? roleParam : undefined;
 
-    const where: Prisma.UserWhereInput = role ? { role } : {};
+    const where: Prisma.UserWhereInput = applyDepartmentWhere(
+      role ? { role } : {},
+      scope.department,
+    );
 
     const inactiveSetting = await prisma.setting.findUnique({
       where: { key: SETTING_KEYS.INACTIVE_DAYS },
@@ -46,13 +57,19 @@ export async function GET(request: NextRequest) {
         where,
         _count: { _all: true },
       }),
-      findInactiveUserIds(inactiveDays),
+      findInactiveUserIds(inactiveDays, scope.department),
       prisma.dailySnapshot.findMany({
-        // The role filter has to reach the snapshots too, otherwise the
-        // staff-only view reports the whole department's weekly total.
+        // The role & department filters must reach snapshots too.
         where: {
           date: { gte: daysAgo(6), lte: utcMidnight() },
-          ...(role ? { user: { role } } : {}),
+          ...(role || scope.department
+            ? {
+                user: {
+                  ...(role ? { role } : {}),
+                  ...(scope.department ? { department: scope.department } : {}),
+                },
+              }
+            : {}),
         },
         select: { todaySolved: true, user: { select: { department: true } } },
       }),

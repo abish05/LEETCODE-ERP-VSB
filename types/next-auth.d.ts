@@ -6,6 +6,7 @@ declare module "next-auth" {
     user: {
       id: string;
       role: AdminRole;
+      department: string | null;
       isActive: boolean;
       entraOid: string | null;
       entraTenantId: string | null;
@@ -14,6 +15,7 @@ declare module "next-auth" {
 
   interface User {
     role?: AdminRole;
+    department?: string | null;
     isActive?: boolean;
     entraOid?: string | null;
     entraTenantId?: string | null;
@@ -23,6 +25,7 @@ declare module "next-auth" {
 declare module "next-auth/adapters" {
   interface AdapterUser {
     role?: AdminRole;
+    department?: string | null;
     isActive?: boolean;
     entraOid?: string | null;
     entraTenantId?: string | null;

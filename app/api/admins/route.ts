@@ -12,6 +12,8 @@ import {
 import { recordAuditLog } from "@/lib/audit";
 import { isValidGuid, normalizeGuid } from "@/lib/entra-config";
 import { prisma } from "@/lib/prisma";
+import { ADMIN_ROLES, requiresDepartment, type AdminRole } from "@/lib/roles";
+import { normalizeDepartment } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,7 @@ const ADMIN_SELECT = {
   name: true,
   email: true,
   role: true,
+  department: true,
   isActive: true,
   entraOid: true,
   entraTenantId: true,
@@ -32,12 +35,24 @@ const ADMIN_SELECT = {
 const guidSchema = z
   .string()
   .trim()
-  .refine((v) => isValidGuid(v), "Must be a valid GUID (e.g. xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)")
+  .refine(
+    (v) => isValidGuid(v),
+    "Must be a valid GUID (e.g. xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)",
+  )
   .transform((v) => normalizeGuid(v));
 
-const roleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "VIEWER_ADMIN"]);
+const roleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"]);
 
-/** GET /api/admins — SUPER_ADMIN only. Supports search (`q`), `role`, `status`. */
+const deptSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .transform((v) => (v ? normalizeDepartment(v) : ""));
+
+/**
+ * GET /api/admins — SUPER_ADMIN only.
+ * Supports search (`q`), `role`, `department`, and `status` filters.
+ */
 export async function GET(request: NextRequest) {
   const { response } = await requireSuperAdmin("GET /api/admins");
   if (response) return response;
@@ -45,8 +60,9 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get("q") ?? "").trim();
-    const roleParam = searchParams.get("role");
-    const statusParam = searchParams.get("status");
+    const roleParam = (searchParams.get("role") ?? "").trim();
+    const deptParam = (searchParams.get("department") ?? "").trim();
+    const statusParam = (searchParams.get("status") ?? "").trim();
 
     const admins = await prisma.admin.findMany({
       where: {
@@ -55,11 +71,17 @@ export async function GET(request: NextRequest) {
               OR: [
                 { name: { contains: q, mode: "insensitive" } },
                 { email: { contains: q, mode: "insensitive" } },
+                { department: { contains: q, mode: "insensitive" } },
               ],
             }
           : {}),
-        ...(roleParam && ["SUPER_ADMIN", "ADMIN", "VIEWER_ADMIN"].includes(roleParam)
-          ? { role: roleParam as "SUPER_ADMIN" | "ADMIN" | "VIEWER_ADMIN" }
+        ...(roleParam && ADMIN_ROLES.includes(roleParam as AdminRole)
+          ? { role: roleParam as AdminRole }
+          : {}),
+        ...(deptParam && deptParam !== "all"
+          ? deptParam === "unassigned"
+            ? { department: null }
+            : { department: normalizeDepartment(deptParam) }
           : {}),
         ...(statusParam === "active"
           ? { isActive: true }
@@ -80,13 +102,18 @@ export async function GET(request: NextRequest) {
 const createSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),
   email: z.string().trim().toLowerCase().email("Invalid email address"),
-  role: roleSchema.default("VIEWER_ADMIN"),
+  role: roleSchema.default("STAFF"),
+  department: deptSchema.nullable().optional(),
   isActive: z.boolean().default(true),
   entraTenantId: guidSchema.optional().or(z.literal("")),
   entraOid: guidSchema.optional().or(z.literal("")),
 });
 
-/** POST /api/admins — SUPER_ADMIN only. Pre-authorizes an Entra ID administrator. */
+/**
+ * POST /api/admins — SUPER_ADMIN only.
+ * Pre-authorizes a Microsoft Entra ID account. Validates required department
+ * for HOD and STAFF roles; clears department for institution-wide roles.
+ */
 export async function POST(request: NextRequest) {
   const { admin: actor, response } = await requireSuperAdmin("POST /api/admins");
   if (response) return response;
@@ -98,8 +125,17 @@ export async function POST(request: NextRequest) {
     }
 
     const { name, email, role, isActive } = parsed.data;
+    const rawDept = parsed.data.department || null;
     const entraTenantId = parsed.data.entraTenantId || null;
     const entraOid = parsed.data.entraOid || null;
+
+    if (requiresDepartment(role) && !rawDept) {
+      return badRequest(
+        `A department assignment is required for the ${role} role.`,
+      );
+    }
+
+    const department = requiresDepartment(role) ? rawDept : null;
 
     if (entraOid && !entraTenantId) {
       return badRequest(
@@ -112,6 +148,7 @@ export async function POST(request: NextRequest) {
         name,
         email,
         role,
+        department,
         isActive,
         entraTenantId,
         entraOid,
@@ -128,6 +165,7 @@ export async function POST(request: NextRequest) {
       targetEmail: created.email,
       metadata: {
         role: created.role,
+        department: created.department,
         isActive: created.isActive,
         hasEntraOid: Boolean(created.entraOid),
         entraTenantId: created.entraTenantId,
@@ -144,6 +182,7 @@ const updateSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1, "Name is required").max(120).optional(),
   role: roleSchema.optional(),
+  department: deptSchema.nullable().optional(),
   isActive: z.boolean().optional(),
   entraTenantId: guidSchema.nullable().optional().or(z.literal("")),
   entraOid: guidSchema.nullable().optional().or(z.literal("")),
@@ -152,7 +191,8 @@ const updateSchema = z.object({
 /**
  * PATCH /api/admins — SUPER_ADMIN only.
  * Enforces anti-self-escalation, anti-lockout (last active SUPER_ADMIN),
- * immediate session revocation on deactivation, and full audit logging.
+ * department validation for HOD/STAFF, immediate session revocation on
+ * deactivation/identity/department/role change, and full audit logging.
  */
 export async function PATCH(request: NextRequest) {
   const { admin: actor, response } = await requireSuperAdmin("PATCH /api/admins");
@@ -172,7 +212,6 @@ export async function PATCH(request: NextRequest) {
 
     const isSelf = target.id === actor.id;
 
-    // Prevent self-demotion / self-role-change and self-deactivation.
     if (isSelf && role !== undefined && role !== target.role) {
       return forbidden("You cannot change your own role.");
     }
@@ -180,7 +219,6 @@ export async function PATCH(request: NextRequest) {
       return forbidden("You cannot deactivate your own account.");
     }
 
-    // Ensure at least one active SUPER_ADMIN remains.
     const wouldRemoveSuperAdmin =
       target.role === "SUPER_ADMIN" &&
       target.isActive &&
@@ -201,9 +239,23 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    const nextRole: AdminRole = role ?? target.role;
+    const nextDepartment = requiresDepartment(nextRole)
+      ? parsed.data.department !== undefined
+        ? parsed.data.department || null
+        : target.department
+      : null;
+
+    if (requiresDepartment(nextRole) && !nextDepartment) {
+      return badRequest(
+        `A department assignment is required for the ${nextRole} role.`,
+      );
+    }
+
     const data: {
       name?: string;
-      role?: "SUPER_ADMIN" | "ADMIN" | "VIEWER_ADMIN";
+      role?: AdminRole;
+      department?: string | null;
       isActive?: boolean;
       entraTenantId?: string | null;
       entraOid?: string | null;
@@ -211,6 +263,12 @@ export async function PATCH(request: NextRequest) {
 
     if (name !== undefined) data.name = name;
     if (role !== undefined) data.role = role;
+    if (
+      parsed.data.department !== undefined ||
+      (role !== undefined && !requiresDepartment(nextRole) && target.department !== null)
+    ) {
+      data.department = nextDepartment;
+    }
     if (isActive !== undefined) data.isActive = isActive;
 
     if (parsed.data.entraTenantId !== undefined) {
@@ -239,17 +297,18 @@ export async function PATCH(request: NextRequest) {
       select: ADMIN_SELECT,
     });
 
-    // Immediately revoke all active server-side sessions when deactivated or identity unbound/changed.
     const identityChanged =
       (data.entraOid !== undefined && data.entraOid !== target.entraOid) ||
       (data.entraTenantId !== undefined &&
         data.entraTenantId !== target.entraTenantId);
+    const departmentChanged =
+      data.department !== undefined && data.department !== target.department;
 
-    if (isActive === false || identityChanged) {
+    // Immediately revoke sessions on deactivation, identity change, or dept reassignment.
+    if (isActive === false || identityChanged || departmentChanged) {
       await prisma.adminSession.deleteMany({ where: { adminId: id } });
     }
 
-    // Record granular audit logs for security-sensitive mutations.
     if (role !== undefined && role !== target.role) {
       await recordAuditLog({
         action: "ADMIN_ROLE_CHANGED",
@@ -258,7 +317,12 @@ export async function PATCH(request: NextRequest) {
         actorRole: actor.role,
         targetAdminId: updated.id,
         targetEmail: updated.email,
-        metadata: { previousRole: target.role, newRole: role },
+        metadata: {
+          previousRole: target.role,
+          newRole: role,
+          previousDepartment: target.department,
+          newDepartment: updated.department,
+        },
       });
     }
 
@@ -288,6 +352,9 @@ export async function PATCH(request: NextRequest) {
         metadata: {
           changedFields: Object.keys(data),
           identityChanged,
+          departmentChanged,
+          previousDepartment: departmentChanged ? target.department : undefined,
+          newDepartment: departmentChanged ? updated.department : undefined,
         },
       });
     }

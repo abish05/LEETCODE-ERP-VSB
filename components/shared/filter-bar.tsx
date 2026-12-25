@@ -44,6 +44,7 @@ interface MetaResponse {
   departments: string[];
   years: string[];
   sections: string[];
+  scopedDepartment?: string | null;
 }
 
 export function countActiveFilters(filters: FilterState): number {
@@ -89,22 +90,31 @@ export function FilterBar({
       ) : null}
 
       {show("department") ? (
-        <Select
-          value={value.department}
-          onValueChange={(next) => set("department", next)}
-        >
-          <SelectTrigger className="w-auto min-w-[9rem]" aria-label="Department">
-            <SelectValue placeholder="Department" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All departments</SelectItem>
-            {(meta?.departments ?? []).map((department) => (
-              <SelectItem key={department} value={department}>
-                {department}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        meta?.scopedDepartment ? (
+          <div
+            className="flex h-9 items-center rounded-md border border-input bg-secondary/60 px-3 text-sm font-medium text-foreground"
+            aria-label="Assigned department"
+          >
+            {meta.scopedDepartment}
+          </div>
+        ) : (
+          <Select
+            value={value.department}
+            onValueChange={(next) => set("department", next)}
+          >
+            <SelectTrigger className="w-auto min-w-[9rem]" aria-label="Department">
+              <SelectValue placeholder="Department" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All departments</SelectItem>
+              {(meta?.departments ?? []).map((department) => (
+                <SelectItem key={department} value={department}>
+                  {department}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )
       ) : null}
 
       {show("role") ? (

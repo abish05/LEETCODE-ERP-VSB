@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { handleError, ok, requireAdmin } from "@/lib/api";
+import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { buildUserWhere, USER_SELECT } from "@/lib/queries";
 import { SPLIT_BUCKETS, ZERO_BUCKET } from "@/lib/constants";
@@ -16,12 +17,22 @@ const ALL_BUCKETS = [ZERO_BUCKET, ...SPLIT_BUCKETS];
  * fetched when the admin drills into a specific bucket.
  */
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
-    const baseWhere = buildUserWhere(searchParams);
+    const scope = await resolveDepartmentScope(
+      admin,
+      searchParams.get("department"),
+      "GET /api/reports/split",
+    );
+    if (!scope.ok) return scope.response;
+
+    const baseWhere = applyDepartmentWhere(
+      buildUserWhere(searchParams),
+      scope.department,
+    );
     const bucketId = searchParams.get("bucket");
 
     const counts = await Promise.all(

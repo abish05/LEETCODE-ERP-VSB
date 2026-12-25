@@ -2,13 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
+  Archive,
+  ArrowRight,
+  Building2,
   CheckCircle2,
+  Download,
   History,
   KeyRound,
   Loader2,
   Pencil,
   Plus,
   Power,
+  RefreshCw,
   Search,
   Shield,
   ShieldAlert,
@@ -17,6 +23,7 @@ import {
   UserCog,
   UserPlus,
   Users,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -26,7 +33,13 @@ import { Pagination } from "@/components/shared/pagination";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +50,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/misc";
+import { Checkbox, Switch } from "@/components/ui/misc";
 import {
   Select,
   SelectContent,
@@ -54,15 +67,25 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DEPARTMENTS } from "@/lib/constants";
+import type { DepartmentCorrectionPlan } from "@/lib/department-correction";
 import { mutateJson, useApi } from "@/lib/hooks";
-import { ADMIN_ROLES, ROLE_META, type AdminRole } from "@/lib/roles";
-import { buildQuery, formatDate, formatDateTime, timeAgo } from "@/lib/utils";
+import {
+  ADMIN_ROLES,
+  canArchiveAndClearAudit,
+  canRunDepartmentCorrection,
+  requiresDepartment,
+  ROLE_META,
+  type AdminRole,
+} from "@/lib/roles";
+import { buildQuery, formatDateTime, timeAgo } from "@/lib/utils";
 
 interface AdminRow {
   id: string;
   name: string;
   email: string;
   role: AdminRole;
+  department: string | null;
   isActive: boolean;
   entraOid: string | null;
   entraTenantId: string | null;
@@ -83,9 +106,34 @@ interface AuditLogRow {
   createdAt: string;
 }
 
+interface AuditArchiveRow {
+  id: string;
+  archivedAt: string;
+  clearedByEmail: string;
+  clearedByRole: AdminRole;
+  reason: string;
+  recordCount: number;
+  filterSummary: { beforeDate?: string | null; action?: string | null } | null;
+  ipAddress: string | null;
+}
+
+interface CorrectionExecutionReport {
+  executedAt: string;
+  updatedCount: number;
+  summary: DepartmentCorrectionPlan["summary"];
+  changesByTransition: DepartmentCorrectionPlan["changesByTransition"];
+  affectedByTargetDepartment: DepartmentCorrectionPlan["affectedByTargetDepartment"];
+  unknownBranchSummary: DepartmentCorrectionPlan["unknownBranchSummary"];
+}
+
+const ARCHIVE_CONFIRMATION_PHRASE = "ARCHIVE AND CLEAR AUDIT LOGS";
+
 const AUDIT_ACTION_LABELS: Record<
   string,
-  { label: string; variant: "success" | "destructive" | "warning" | "navy" | "gold" | "muted" }
+  {
+    label: string;
+    variant: "success" | "destructive" | "warning" | "navy" | "gold" | "muted";
+  }
 > = {
   LOGIN_SUCCESS: { label: "Login success", variant: "success" },
   LOGIN_DENIED_UNKNOWN: { label: "Denied: unknown user", variant: "destructive" },
@@ -102,15 +150,24 @@ const AUDIT_ACTION_LABELS: Record<
   ADMIN_DELETED: { label: "Admin deleted", variant: "destructive" },
   ACCESS_DENIED_RBAC: { label: "RBAC denied (403)", variant: "destructive" },
   SETTINGS_UPDATED: { label: "Settings updated", variant: "navy" },
+  AUDIT_ARCHIVED_AND_CLEARED: { label: "Audit archived & cleared", variant: "warning" },
+  DEPARTMENT_CORRECTION_EXECUTED: { label: "Dept correction run", variant: "gold" },
 };
 
 export function AdministratorsView({
   currentAdmin,
 }: {
-  currentAdmin: { id: string; name: string; email: string; role: AdminRole };
+  currentAdmin: {
+    id: string;
+    name: string;
+    email: string;
+    role: AdminRole;
+    department: string | null;
+  };
 }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [deptFilter, setDeptFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -123,9 +180,10 @@ export function AdministratorsView({
       buildQuery({
         q: search.trim(),
         role: roleFilter,
+        department: deptFilter,
         status: statusFilter,
       }),
-    [search, roleFilter, statusFilter],
+    [search, roleFilter, deptFilter, statusFilter],
   );
 
   const { data, error, isLoading, mutate } = useApi<{ admins: AdminRow[] }>(
@@ -134,14 +192,26 @@ export function AdministratorsView({
   const { data: allData, mutate: mutateAll } = useApi<{ admins: AdminRow[] }>(
     "/api/admins",
   );
+  const { data: metaData } = useApi<{ departments: string[] }>("/api/meta");
 
   const admins = data?.admins ?? [];
   const allAdmins = allData?.admins ?? admins;
 
+  const departmentOptions = useMemo(() => {
+    const set = new Set<string>(DEPARTMENTS);
+    for (const d of metaData?.departments ?? []) set.add(d);
+    for (const a of allAdmins) {
+      if (a.department) set.add(a.department);
+    }
+    return [...set].sort();
+  }, [metaData, allAdmins]);
+
   const stats = useMemo(() => {
     const total = allAdmins.length;
     const active = allAdmins.filter((a) => a.isActive).length;
-    const superAdmins = allAdmins.filter((a) => a.role === "SUPER_ADMIN" && a.isActive).length;
+    const superAdmins = allAdmins.filter(
+      (a) => a.role === "SUPER_ADMIN" && a.isActive,
+    ).length;
     const inactive = total - active;
     return { total, active, superAdmins, inactive };
   }, [allAdmins]);
@@ -189,7 +259,7 @@ export function AdministratorsView({
     <div className="animate-in-up space-y-6">
       <PageHeader
         title="Administrators & RBAC"
-        description="Manage Microsoft Entra ID authorized administrators, assign roles, control account status, and review security audit logs."
+        description="Manage Microsoft Entra ID authorized administrators across 5 roles, enforce department-scoped access, archive/export audit history, and run verified department corrections."
         actions={
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <UserPlus className="size-4" />
@@ -200,14 +270,34 @@ export function AdministratorsView({
 
       {/* ── Summary KPIs ───────────────────────────────────────────── */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <SummaryCard label="Total Accounts" value={stats.total} icon={Users} tone="text-primary bg-primary/10" />
-        <SummaryCard label="Active" value={stats.active} icon={CheckCircle2} tone="text-emerald-600 bg-emerald-500/12 dark:text-emerald-400" />
-        <SummaryCard label="Active Super Admins" value={stats.superAdmins} icon={ShieldCheck} tone="text-indigo-600 bg-indigo-500/12 dark:text-indigo-400" />
-        <SummaryCard label="Inactive" value={stats.inactive} icon={XCircle} tone="text-amber-600 bg-amber-500/12 dark:text-amber-400" />
+        <SummaryCard
+          label="Total Accounts"
+          value={stats.total}
+          icon={Users}
+          tone="text-primary bg-primary/10"
+        />
+        <SummaryCard
+          label="Active"
+          value={stats.active}
+          icon={CheckCircle2}
+          tone="text-emerald-600 bg-emerald-500/12 dark:text-emerald-400"
+        />
+        <SummaryCard
+          label="Active Super Admins"
+          value={stats.superAdmins}
+          icon={ShieldCheck}
+          tone="text-indigo-600 bg-indigo-500/12 dark:text-indigo-400"
+        />
+        <SummaryCard
+          label="Inactive"
+          value={stats.inactive}
+          icon={XCircle}
+          tone="text-amber-600 bg-amber-500/12 dark:text-amber-400"
+        />
       </div>
 
       <Tabs defaultValue="accounts" className="space-y-4">
-        <TabsList>
+        <TabsList className="flex-wrap">
           <TabsTrigger value="accounts" className="gap-1.5">
             <UserCog className="size-4" />
             Administrators
@@ -216,6 +306,12 @@ export function AdministratorsView({
             <History className="size-4" />
             Audit History
           </TabsTrigger>
+          {canRunDepartmentCorrection(currentAdmin.role) ? (
+            <TabsTrigger value="correction" className="gap-1.5">
+              <Wrench className="size-4" />
+              Department Correction
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         {/* ── Administrators tab ────────────────────────────────────── */}
@@ -227,7 +323,7 @@ export function AdministratorsView({
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search by name or email…"
+                  placeholder="Search by name, email, or department…"
                   className="pl-9"
                   aria-label="Search administrators"
                 />
@@ -242,6 +338,21 @@ export function AdministratorsView({
                   {ADMIN_ROLES.map((r) => (
                     <SelectItem key={r} value={r}>
                       {ROLE_META[r].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select value={deptFilter} onValueChange={setDeptFilter}>
+                <SelectTrigger className="w-[11rem]" aria-label="Filter by department">
+                  <SelectValue placeholder="All departments" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All departments</SelectItem>
+                  <SelectItem value="unassigned">Institution-wide</SelectItem>
+                  {departmentOptions.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -264,7 +375,7 @@ export function AdministratorsView({
             {error ? (
               <ErrorState message={error.message} onRetry={() => refreshBoth()} />
             ) : isLoading && admins.length === 0 ? (
-              <LoadingRows cols={6} rows={4} />
+              <LoadingRows cols={8} rows={4} />
             ) : admins.length === 0 ? (
               <EmptyState
                 icon={Shield}
@@ -277,10 +388,12 @@ export function AdministratorsView({
                   <TableRow>
                     <TableHead>Administrator</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Department</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Entra Identity</TableHead>
+                    <TableHead>Entra Tenant ID</TableHead>
+                    <TableHead>Entra Object ID</TableHead>
                     <TableHead>Last Login</TableHead>
-                    <TableHead>Created</TableHead>
+                    <TableHead>Last Active</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -290,7 +403,10 @@ export function AdministratorsView({
                     const roleMeta = ROLE_META[a.role];
                     const isBusy = busyId === a.id;
                     return (
-                      <TableRow key={a.id} className={!a.isActive ? "opacity-65" : undefined}>
+                      <TableRow
+                        key={a.id}
+                        className={!a.isActive ? "opacity-65" : undefined}
+                      >
                         <TableCell>
                           <div className="flex flex-col">
                             <span className="flex items-center gap-2 font-medium">
@@ -301,11 +417,24 @@ export function AdministratorsView({
                                 </Badge>
                               ) : null}
                             </span>
-                            <span className="text-xs text-muted-foreground">{a.email}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {a.email}
+                            </span>
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={roleMeta.badgeVariant}>{roleMeta.label}</Badge>
+                          <Badge variant={roleMeta.badgeVariant}>
+                            {roleMeta.label}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {a.department ? (
+                            <Badge variant="outline">{a.department}</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Institution-wide
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell>
                           {a.isActive ? (
@@ -314,18 +443,28 @@ export function AdministratorsView({
                             <Badge variant="destructive">Inactive</Badge>
                           )}
                         </TableCell>
-                        <TableCell>
-                          {a.entraOid ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
-                              <KeyRound className="size-3.5" />
-                              <span title={`TID: ${a.entraTenantId}\nOID: ${a.entraOid}`}>
-                                Bound ({a.entraOid.slice(0, 8)}…)
-                              </span>
+                        <TableCell className="font-mono text-[11px] text-muted-foreground">
+                          {a.entraTenantId ? (
+                            <span title={a.entraTenantId}>
+                              {a.entraTenantId.slice(0, 8)}…{a.entraTenantId.slice(-4)}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-                              <ShieldAlert className="size-3.5" />
-                              Pending first login
+                            "—"
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {a.entraOid ? (
+                            <span
+                              className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-400"
+                              title={a.entraOid}
+                            >
+                              <KeyRound className="size-3 shrink-0" />
+                              {a.entraOid.slice(0, 8)}…{a.entraOid.slice(-4)}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+                              <ShieldAlert className="size-3.5 shrink-0" />
+                              Pending bind
                             </span>
                           )}
                         </TableCell>
@@ -339,7 +478,13 @@ export function AdministratorsView({
                           )}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                          {formatDate(a.createdAt)}
+                          {a.lastActive ? (
+                            <span title={formatDateTime(a.lastActive)}>
+                              {timeAgo(a.lastActive)}
+                            </span>
+                          ) : (
+                            "Never"
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
@@ -360,7 +505,11 @@ export function AdministratorsView({
                                   size="icon-sm"
                                   onClick={() => toggleActive(a)}
                                   disabled={isBusy}
-                                  title={a.isActive ? "Deactivate account" : "Activate account"}
+                                  title={
+                                    a.isActive
+                                      ? "Deactivate account"
+                                      : "Activate account"
+                                  }
                                   aria-label={
                                     a.isActive
                                       ? `Deactivate ${a.name}`
@@ -405,14 +554,23 @@ export function AdministratorsView({
             <CardHeader>
               <CardTitle className="text-sm">Role permissions reference</CardTitle>
               <CardDescription>
-                Roles are always enforced server-side against PostgreSQL on every API request.
+                Roles and department scopes are enforced server-side against
+                PostgreSQL on every API request and protected page.
               </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-3">
+            <CardContent className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
               {ADMIN_ROLES.map((r) => (
-                <div key={r} className="rounded-lg border border-border bg-secondary/30 p-3.5">
-                  <Badge variant={ROLE_META[r].badgeVariant}>{ROLE_META[r].label}</Badge>
-                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                <div
+                  key={r}
+                  className="rounded-lg border border-border bg-secondary/30 p-3.5"
+                >
+                  <Badge variant={ROLE_META[r].badgeVariant}>
+                    {ROLE_META[r].label}
+                  </Badge>
+                  <p className="mt-1.5 text-[11px] font-medium text-foreground/80">
+                    {ROLE_META[r].scopeLabel}
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     {ROLE_META[r].description}
                   </p>
                 </div>
@@ -423,8 +581,17 @@ export function AdministratorsView({
 
         {/* ── Audit History tab ─────────────────────────────────────── */}
         <TabsContent value="audit">
-          <AuditHistoryPanel />
+          <AuditHistoryPanel
+            canArchiveClear={canArchiveAndClearAudit(currentAdmin.role)}
+          />
         </TabsContent>
+
+        {/* ── Department Correction tab ─────────────────────────────── */}
+        {canRunDepartmentCorrection(currentAdmin.role) ? (
+          <TabsContent value="correction">
+            <DepartmentCorrectionPanel />
+          </TabsContent>
+        ) : null}
       </Tabs>
 
       <AdminFormDialog
@@ -432,6 +599,7 @@ export function AdministratorsView({
         onOpenChange={setCreateOpen}
         mode="create"
         isSelf={false}
+        departments={departmentOptions}
         onSaved={refreshBoth}
       />
 
@@ -441,6 +609,7 @@ export function AdministratorsView({
         mode="edit"
         admin={editing}
         isSelf={editing?.id === currentAdmin.id}
+        departments={departmentOptions}
         onSaved={refreshBoth}
       />
 
@@ -514,6 +683,7 @@ function AdminFormDialog({
   mode,
   admin,
   isSelf,
+  departments,
   onSaved,
 }: {
   open: boolean;
@@ -521,15 +691,19 @@ function AdminFormDialog({
   mode: "create" | "edit";
   admin?: AdminRow | null;
   isSelf: boolean;
+  departments: string[];
   onSaved: () => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<AdminRole>("VIEWER_ADMIN");
+  const [role, setRole] = useState<AdminRole>("STAFF");
+  const [department, setDepartment] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [entraTenantId, setEntraTenantId] = useState("");
   const [entraOid, setEntraOid] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const needsDept = requiresDepartment(role);
 
   useEffect(() => {
     if (!open) return;
@@ -537,13 +711,15 @@ function AdminFormDialog({
       setName(admin.name);
       setEmail(admin.email);
       setRole(admin.role);
+      setDepartment(admin.department ?? "");
       setIsActive(admin.isActive);
       setEntraTenantId(admin.entraTenantId ?? "");
       setEntraOid(admin.entraOid ?? "");
     } else {
       setName("");
       setEmail("");
-      setRole("VIEWER_ADMIN");
+      setRole("STAFF");
+      setDepartment("");
       setIsActive(true);
       setEntraTenantId("");
       setEntraOid("");
@@ -552,6 +728,11 @@ function AdminFormDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (needsDept && !department.trim()) {
+      toast.error(`Please select a department for the ${role} role.`);
+      return;
+    }
+
     setSaving(true);
     try {
       if (mode === "create") {
@@ -559,16 +740,25 @@ function AdminFormDialog({
           name: name.trim(),
           email: email.trim().toLowerCase(),
           role,
+          department: needsDept ? department.trim() : null,
           isActive,
           entraTenantId: entraTenantId.trim(),
           entraOid: entraOid.trim(),
         });
-        toast.success(`Administrator "${name.trim()}" added as ${ROLE_META[role].label}.`);
+        toast.success(
+          `Administrator "${name.trim()}" added as ${ROLE_META[role].label}.`,
+        );
       } else if (admin) {
         await mutateJson("/api/admins", "PATCH", {
           id: admin.id,
           name: name.trim(),
-          ...(isSelf ? {} : { role, isActive }),
+          ...(isSelf
+            ? {}
+            : {
+                role,
+                isActive,
+                department: needsDept ? department.trim() : null,
+              }),
           entraTenantId: entraTenantId.trim(),
           entraOid: entraOid.trim(),
         });
@@ -577,7 +767,9 @@ function AdminFormDialog({
       await onSaved();
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save administrator.");
+      toast.error(
+        err instanceof Error ? err.message : "Could not save administrator.",
+      );
     } finally {
       setSaving(false);
     }
@@ -592,8 +784,8 @@ function AdminFormDialog({
           </DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Pre-authorize a Microsoft 365 account. New accounts default to least-privilege Viewer Admin."
-              : "Update display name, assigned role, active status, or Microsoft Entra ID binding."}
+              ? "Pre-authorize a Microsoft 365 account. New accounts default to least-privilege department-scoped Staff."
+              : "Update display name, role, assigned department, status, or Microsoft Entra ID binding."}
           </DialogDescription>
         </DialogHeader>
 
@@ -618,38 +810,72 @@ function AdminFormDialog({
               disabled={mode === "edit"}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="user@organization.edu"
+              placeholder="user@vsbcetc.org"
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="adm-role">Assigned Role</Label>
-            <Select
-              value={role}
-              onValueChange={(v) => setRole(v as AdminRole)}
-              disabled={isSelf}
-            >
-              <SelectTrigger id="adm-role">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ADMIN_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {ROLE_META[r].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {isSelf ? (
-              <p className="text-xs text-muted-foreground">
-                You cannot change your own role.
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {ROLE_META[role].description}
-              </p>
-            )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="adm-role">Assigned Role</Label>
+              <Select
+                value={role}
+                onValueChange={(v) => {
+                  const nextRole = v as AdminRole;
+                  setRole(nextRole);
+                  if (!requiresDepartment(nextRole)) {
+                    setDepartment("");
+                  }
+                }}
+                disabled={isSelf}
+              >
+                <SelectTrigger id="adm-role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ADMIN_ROLES.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {ROLE_META[r].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="adm-dept">
+                Department {needsDept ? "*" : "(Institution-wide)"}
+              </Label>
+              <Select
+                value={department || "none"}
+                onValueChange={(v) => setDepartment(v === "none" ? "" : v)}
+                disabled={isSelf || !needsDept}
+              >
+                <SelectTrigger id="adm-dept">
+                  <SelectValue
+                    placeholder={
+                      needsDept ? "Select department" : "All departments"
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {!needsDept ? (
+                    <SelectItem value="none">Institution-wide</SelectItem>
+                  ) : null}
+                  {departments.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {d}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+
+          <p className="text-xs text-muted-foreground">
+            {isSelf
+              ? "You cannot change your own role or department."
+              : ROLE_META[role].description}
+          </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
@@ -687,7 +913,11 @@ function AdminFormDialog({
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
@@ -705,10 +935,20 @@ function AdminFormDialog({
   );
 }
 
-function AuditHistoryPanel() {
+/* ─── Audit History & Durable Archive Management ─────────────────────────── */
+
+function AuditHistoryPanel({ canArchiveClear }: { canArchiveClear: boolean }) {
   const [page, setPage] = useState(1);
   const [action, setAction] = useState("all");
   const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [beforeDate, setBeforeDate] = useState("");
+  const [archiving, setArchiving] = useState(false);
 
   const query = useMemo(
     () =>
@@ -717,25 +957,101 @@ function AuditHistoryPanel() {
         pageSize: 20,
         action,
         q: q.trim(),
+        from,
+        to,
       }),
-    [page, action, q],
+    [page, action, q, from, to],
+  );
+
+  const csvUrl = useMemo(
+    () =>
+      `/api/audit-logs${buildQuery({
+        format: "csv",
+        action,
+        q: q.trim(),
+        from,
+        to,
+      })}`,
+    [action, q, from, to],
   );
 
   const { data, error, isLoading, mutate } = useApi<{
     rows: AuditLogRow[];
     total: number;
+    totalAll: number;
+    archiveCount: number;
     page: number;
     pageSize: number;
     pageCount: number;
   }>(`/api/audit-logs${query}`);
 
+  const {
+    data: archiveData,
+    mutate: mutateArchives,
+  } = useApi<{ archives: AuditArchiveRow[] }>(
+    canArchiveClear ? "/api/audit-logs/archives" : null,
+  );
+
   const rows = data?.rows ?? [];
+  const archives = archiveData?.archives ?? [];
+
+  async function handleArchiveClear(e: React.FormEvent) {
+    e.preventDefault();
+    setArchiving(true);
+    try {
+      const res = await mutateJson<{
+        archived: number;
+        archiveId: string;
+      }>("/api/audit-logs/archive-clear", "POST", {
+        confirmation: confirmation.trim(),
+        reason: reason.trim(),
+        ...(beforeDate ? { beforeDate } : {}),
+        ...(action !== "all" ? { action } : {}),
+      });
+      toast.success(
+        `Archived & cleared ${res.archived} audit record(s). Archive ID: ${res.archiveId.slice(0, 8)}…`,
+      );
+      setArchiveOpen(false);
+      setReason("");
+      setConfirmation("");
+      setBeforeDate("");
+      setPage(1);
+      await Promise.all([mutate(), mutateArchives()]);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Archive & clear operation failed.",
+      );
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <SummaryCard
+          label="Total Audit Records"
+          value={data?.totalAll ?? 0}
+          icon={History}
+          tone="text-primary bg-primary/10"
+        />
+        <SummaryCard
+          label="Matching Filter"
+          value={data?.total ?? 0}
+          icon={Search}
+          tone="text-indigo-600 bg-indigo-500/12 dark:text-indigo-400"
+        />
+        <SummaryCard
+          label="Durable Archives"
+          value={data?.archiveCount ?? 0}
+          icon={Archive}
+          tone="text-emerald-600 bg-emerald-500/12 dark:text-emerald-400"
+        />
+      </div>
+
       <Card className="p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[200px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={q}
@@ -743,10 +1059,12 @@ function AuditHistoryPanel() {
                 setQ(e.target.value);
                 setPage(1);
               }}
-              placeholder="Filter by actor or target email…"
+              placeholder="Search actor or target email…"
               className="pl-9"
+              aria-label="Search audit logs"
             />
           </div>
+
           <Select
             value={action}
             onValueChange={(v) => {
@@ -754,7 +1072,7 @@ function AuditHistoryPanel() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[14rem]">
+            <SelectTrigger className="w-[13.5rem]" aria-label="Filter by action">
               <SelectValue placeholder="All events" />
             </SelectTrigger>
             <SelectContent>
@@ -766,6 +1084,46 @@ function AuditHistoryPanel() {
               ))}
             </SelectContent>
           </Select>
+
+          <Input
+            type="date"
+            value={from}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setPage(1);
+            }}
+            aria-label="From date"
+            className="w-[9.5rem]"
+          />
+          <Input
+            type="date"
+            value={to}
+            onChange={(e) => {
+              setTo(e.target.value);
+              setPage(1);
+            }}
+            aria-label="To date"
+            className="w-[9.5rem]"
+          />
+
+          <Button asChild variant="outline" size="sm">
+            <a href={csvUrl} download>
+              <Download className="size-4" />
+              Export CSV
+            </a>
+          </Button>
+
+          {canArchiveClear ? (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setArchiveOpen(true)}
+              disabled={(data?.totalAll ?? 0) === 0}
+            >
+              <Archive className="size-4" />
+              Archive &amp; Clear
+            </Button>
+          ) : null}
         </div>
       </Card>
 
@@ -773,12 +1131,12 @@ function AuditHistoryPanel() {
         {error ? (
           <ErrorState message={error.message} onRetry={() => mutate()} />
         ) : isLoading && rows.length === 0 ? (
-          <LoadingRows cols={5} rows={6} />
+          <LoadingRows cols={6} rows={6} />
         ) : rows.length === 0 ? (
           <EmptyState
             icon={History}
-            title="No audit events yet"
-            description="Authentication attempts, role updates, and access denials will appear here."
+            title="No audit events match"
+            description="Authentication attempts, role updates, department corrections, and access denials will appear here."
           />
         ) : (
           <>
@@ -813,7 +1171,7 @@ function AuditHistoryPanel() {
                             <p className="font-medium">{row.actorEmail}</p>
                             {row.actorRole ? (
                               <p className="text-[10px] text-muted-foreground">
-                                {ROLE_META[row.actorRole].label}
+                                {ROLE_META[row.actorRole]?.label ?? row.actorRole}
                               </p>
                             ) : null}
                           </div>
@@ -847,6 +1205,523 @@ function AuditHistoryPanel() {
           </>
         )}
       </Card>
+
+      {/* ── Durable archives list ──────────────────────────────────── */}
+      {canArchiveClear ? (
+        <Card className="overflow-hidden">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Archive className="size-4" />
+              Durable Audit Archives
+            </CardTitle>
+            <CardDescription>
+              Every archive-and-clear operation permanently backs up the removed
+              records here along with who performed it and why. Archives cannot be
+              deleted from the UI.
+            </CardDescription>
+          </CardHeader>
+          {archives.length === 0 ? (
+            <CardContent className="pb-6 text-sm text-muted-foreground">
+              No audit archives have been created yet.
+            </CardContent>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Archived At</TableHead>
+                  <TableHead>Cleared By</TableHead>
+                  <TableHead className="text-right">Records</TableHead>
+                  <TableHead>Reason</TableHead>
+                  <TableHead className="text-right">Backup</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {archives.map((arch) => (
+                  <TableRow key={arch.id}>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      {formatDateTime(arch.archivedAt)}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <p className="font-medium">{arch.clearedByEmail}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {ROLE_META[arch.clearedByRole]?.label ?? arch.clearedByRole}
+                      </p>
+                    </TableCell>
+                    <TableCell className="tabular text-right text-xs font-semibold">
+                      {arch.recordCount}
+                    </TableCell>
+                    <TableCell className="max-w-[300px] truncate text-xs text-muted-foreground">
+                      {arch.reason}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button asChild variant="outline" size="sm">
+                        <a
+                          href={`/api/audit-logs/archives?id=${encodeURIComponent(arch.id)}&download=true`}
+                          download
+                        >
+                          <Download className="size-3.5" />
+                          JSON
+                        </a>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+      ) : null}
+
+      {/* ── Archive & Clear confirmation dialog ────────────────────── */}
+      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-5" />
+              Archive and clear audit logs
+            </DialogTitle>
+            <DialogDescription>
+              Matching audit records will be permanently backed up to{" "}
+              <code className="rounded bg-secondary px-1 font-mono text-xs">
+                audit_archives
+              </code>{" "}
+              before being removed from the active log table. A permanent{" "}
+              <code className="rounded bg-secondary px-1 font-mono text-xs">
+                AUDIT_ARCHIVED_AND_CLEARED
+              </code>{" "}
+              entry will be recorded.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleArchiveClear} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="arch-before">
+                Clear records on or before (optional — leave blank for all)
+              </Label>
+              <Input
+                id="arch-before"
+                type="date"
+                value={beforeDate}
+                onChange={(e) => setBeforeDate(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="arch-reason">Reason for clearing *</Label>
+              <Input
+                id="arch-reason"
+                required
+                minLength={5}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g., Q4 quarterly log rotation after backup verification"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="arch-confirm">
+                Type <code className="font-mono text-xs font-bold">{ARCHIVE_CONFIRMATION_PHRASE}</code> to confirm *
+              </Label>
+              <Input
+                id="arch-confirm"
+                required
+                value={confirmation}
+                onChange={(e) => setConfirmation(e.target.value)}
+                placeholder={ARCHIVE_CONFIRMATION_PHRASE}
+                className="font-mono text-xs"
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setArchiveOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={
+                  archiving ||
+                  confirmation.trim() !== ARCHIVE_CONFIRMATION_PHRASE ||
+                  reason.trim().length < 5
+                }
+              >
+                {archiving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Archive className="size-4" />
+                )}
+                Archive &amp; clear
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/* ─── Department Data Correction Utility (SUPER_ADMIN only) ─────────────── */
+
+function DepartmentCorrectionPanel() {
+  const { data, error, isLoading, mutate } = useApi<DepartmentCorrectionPlan>(
+    "/api/departments/correction",
+  );
+  const [approved, setApproved] = useState(false);
+  const [executing, setExecuting] = useState(false);
+  const [report, setReport] = useState<CorrectionExecutionReport | null>(null);
+
+  async function executeCorrection() {
+    if (!approved) return;
+    setExecuting(true);
+    try {
+      const result = await mutateJson<CorrectionExecutionReport>(
+        "/api/departments/correction",
+        "POST",
+        { approved: true },
+      );
+      setReport(result);
+      setApproved(false);
+      await mutate();
+      toast.success(
+        `Department correction complete: ${result.updatedCount} record(s) updated.`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Department correction failed.",
+      );
+    } finally {
+      setExecuting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Building2 className="size-4" />
+              Verified branch-code mappings
+            </CardTitle>
+            <CardDescription>
+              Extracts chars 7–9 from 12-digit register numbers (format:{" "}
+              <code className="font-mono text-xs">7237 + YY + BBB + SSS</code>).
+              Unverified branch codes and malformed register numbers are{" "}
+              <strong>never modified</strong>.
+            </CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => mutate()}
+            disabled={isLoading}
+          >
+            <RefreshCw className={isLoading ? "size-4 animate-spin" : "size-4"} />
+            Refresh preview
+          </Button>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {Object.entries(data?.mappings ?? { "104": "CSE", "205": "IT" }).map(
+            ([code, dept]) => (
+              <Badge key={code} variant="navy" className="px-3 py-1 font-mono text-xs">
+                {code} <ArrowRight className="mx-1 size-3" /> {dept}
+              </Badge>
+            ),
+          )}
+        </CardContent>
+      </Card>
+
+      {report ? (
+        <Card className="border-emerald-500/40 bg-emerald-500/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="size-4" />
+              Correction Report — {formatDateTime(report.executedAt)}
+            </CardTitle>
+            <CardDescription>
+              Updated <strong>{report.updatedCount}</strong> user record(s) inside a
+              single transaction. All LeetCode stats, snapshots, and notifications
+              were preserved, and an audit event was recorded.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+
+      {error ? (
+        <Card>
+          <ErrorState message={error.message} onRetry={() => mutate()} />
+        </Card>
+      ) : isLoading || !data ? (
+        <Card>
+          <LoadingRows cols={4} rows={4} />
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <SummaryCard
+              label="Total Users"
+              value={data.summary.totalUsers}
+              icon={Users}
+              tone="text-primary bg-primary/10"
+            />
+            <SummaryCard
+              label="To Update"
+              value={data.summary.toUpdate}
+              icon={Wrench}
+              tone="text-amber-600 bg-amber-500/12 dark:text-amber-400"
+            />
+            <SummaryCard
+              label="Already Correct"
+              value={data.summary.alreadyCorrect}
+              icon={CheckCircle2}
+              tone="text-emerald-600 bg-emerald-500/12 dark:text-emerald-400"
+            />
+            <SummaryCard
+              label="Unknown Code"
+              value={data.summary.unknownBranchCount}
+              icon={ShieldAlert}
+              tone="text-indigo-600 bg-indigo-500/12 dark:text-indigo-400"
+            />
+            <SummaryCard
+              label="Malformed"
+              value={data.summary.malformedCount}
+              icon={AlertTriangle}
+              tone="text-destructive bg-destructive/12"
+            />
+          </div>
+
+          {/* ── Approval & Execute bar ─────────────────────────────── */}
+          <Card className="border-amber-500/35 bg-amber-500/5 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                <Checkbox
+                  checked={approved}
+                  onCheckedChange={(v) => setApproved(Boolean(v))}
+                  disabled={data.summary.toUpdate === 0 || executing}
+                />
+                <span>
+                  I have reviewed the preview and approve updating{" "}
+                  <strong>{data.summary.toUpdate}</strong> record(s) inside a
+                  database transaction.
+                </span>
+              </label>
+              <Button
+                variant="navy"
+                onClick={executeCorrection}
+                disabled={!approved || executing || data.summary.toUpdate === 0}
+              >
+                {executing ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-4" />
+                )}
+                Execute correction
+              </Button>
+            </div>
+          </Card>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* Affected transitions */}
+            <Card className="overflow-hidden">
+              <CardHeader>
+                <CardTitle className="text-sm">Changes by Transition</CardTitle>
+                <CardDescription>
+                  Counts grouped by current department → proposed department.
+                </CardDescription>
+              </CardHeader>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Old Department</TableHead>
+                    <TableHead>Proposed Department</TableHead>
+                    <TableHead className="text-right">Count</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.changesByTransition.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={3}
+                        className="py-6 text-center text-sm text-muted-foreground"
+                      >
+                        No mapped department corrections needed.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    data.changesByTransition.map((row) => (
+                      <TableRow key={`${row.oldDepartment}->${row.newDepartment}`}>
+                        <TableCell>
+                          <Badge variant="muted">{row.oldDepartment}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="success">{row.newDepartment}</Badge>
+                        </TableCell>
+                        <TableCell className="tabular text-right font-semibold">
+                          {row.count}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </Card>
+
+            {/* Unknown branch codes */}
+            <Card className="overflow-hidden">
+              <CardHeader>
+                <CardTitle className="text-sm">
+                  Unverified Branch Codes (Untouched)
+                </CardTitle>
+                <CardDescription>
+                  These codes have no verified mapping and will remain unchanged.
+                </CardDescription>
+              </CardHeader>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Branch Code</TableHead>
+                    <TableHead className="text-right">Records</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.unknownBranchSummary.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={2}
+                        className="py-6 text-center text-sm text-muted-foreground"
+                      >
+                        No unverified branch codes found.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    data.unknownBranchSummary.map((row) => (
+                      <TableRow key={row.branchCode}>
+                        <TableCell className="font-mono text-xs font-medium">
+                          {row.branchCode}
+                        </TableCell>
+                        <TableCell className="tabular text-right font-semibold">
+                          {row.count}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </Card>
+          </div>
+
+          {/* Detailed Preview table */}
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <CardTitle className="text-sm">
+                Proposed Changes Preview ({data.changes.length})
+              </CardTitle>
+              <CardDescription>
+                Showing first 100 proposed changes.
+              </CardDescription>
+            </CardHeader>
+            <div className="max-h-72 overflow-y-auto scrollbar-thin">
+              <Table>
+                <TableHeader className="sticky top-0 bg-card z-10">
+                  <TableRow>
+                    <TableHead>Register No</TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Old</TableHead>
+                    <TableHead>Proposed</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.changes.slice(0, 100).map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="font-mono text-xs">
+                        {c.registerNo}
+                      </TableCell>
+                      <TableCell className="text-xs font-medium">{c.name}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {c.branchCode}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="muted">{c.oldDepartment}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="success">{c.newDepartment}</Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {data.changes.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={5}
+                        className="py-6 text-center text-sm text-muted-foreground"
+                      >
+                        All verified register numbers already have the correct
+                        department.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+
+          {/* Malformed Register Numbers */}
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <CardTitle className="text-sm">
+                Malformed / Non-Standard Register Numbers ({data.malformed.length})
+              </CardTitle>
+              <CardDescription>
+                Left untouched. Showing first 50 records.
+              </CardDescription>
+            </CardHeader>
+            <div className="max-h-64 overflow-y-auto scrollbar-thin">
+              <Table>
+                <TableHeader className="sticky top-0 bg-card z-10">
+                  <TableRow>
+                    <TableHead>Register No</TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Current Dept</TableHead>
+                    <TableHead>Reason</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.malformed.slice(0, 50).map((m) => (
+                    <TableRow key={m.id}>
+                      <TableCell className="font-mono text-xs">
+                        {m.registerNo}
+                      </TableCell>
+                      <TableCell className="text-xs">{m.name}</TableCell>
+                      <TableCell className="text-xs">{m.currentDepartment}</TableCell>
+                      <TableCell>
+                        <Badge variant="warning">
+                          {m.reason === "unexpected_college_code"
+                            ? "Unexpected college code"
+                            : "Invalid format"}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {data.malformed.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={4}
+                        className="py-6 text-center text-sm text-muted-foreground"
+                      >
+                        No malformed register numbers found.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

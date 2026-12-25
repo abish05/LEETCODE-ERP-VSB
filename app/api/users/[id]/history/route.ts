@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 
 import { handleError, notFound, ok, requireAdmin } from "@/lib/api";
+import { ensureCanAccessRecordDepartment } from "@/lib/department-scope";
+import { isDepartmentScoped } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { USER_SELECT } from "@/lib/queries";
 import { daysAgo, utcMidnight } from "@/lib/utils";
@@ -10,7 +12,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, { params }: Context) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
@@ -27,6 +29,14 @@ export async function GET(request: NextRequest, { params }: Context) {
     });
     if (!user) return notFound("User not found");
 
+    const denied = await ensureCanAccessRecordDepartment(
+      admin,
+      user.department,
+      `GET /api/users/${id}/history`,
+    );
+    if (denied) return denied;
+
+    const deptScoped = isDepartmentScoped(admin.role);
     const today = utcMidnight();
 
     const [snapshots, weekSum, monthSum, yearSum, overallRank, deptRank, deptTotal] =
@@ -82,7 +92,7 @@ export async function GET(request: NextRequest, { params }: Context) {
         year: yearSum._sum.todaySolved ?? 0,
       },
       rank: {
-        overall: overallRank + 1,
+        overall: deptScoped ? null : overallRank + 1,
         department: deptRank + 1,
         outOf: deptTotal,
       },

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { handleError, ok, requireAdmin } from "@/lib/api";
+import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { buildUserWhere, USER_SELECT } from "@/lib/queries";
 import { daysAgo, utcMidnight } from "@/lib/utils";
@@ -15,12 +16,22 @@ const WINDOW_DAYS: Record<Exclude<Period, "daily" | "overall">, number> = {
 };
 
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
-    const userWhere = buildUserWhere(searchParams);
+    const scope = await resolveDepartmentScope(
+      admin,
+      searchParams.get("department"),
+      "GET /api/reports/leaderboard",
+    );
+    if (!scope.ok) return scope.response;
+
+    const userWhere = applyDepartmentWhere(
+      buildUserWhere(searchParams),
+      scope.department,
+    );
 
     const period = (searchParams.get("period") ?? "overall") as Period;
     const wantsAll = searchParams.get("pageSize") === "all";

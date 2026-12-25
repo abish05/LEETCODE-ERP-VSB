@@ -9,6 +9,7 @@ import {
   requireAdmin,
   requireWriter,
 } from "@/lib/api";
+import { ensureCanAccessRecordDepartment } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { USER_SELECT } from "@/lib/queries";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
@@ -31,7 +32,7 @@ const updateSchema = z.object({
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: Context) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
@@ -42,6 +43,14 @@ export async function GET(_request: NextRequest, { params }: Context) {
     });
 
     if (!user) return notFound("User not found");
+
+    const denied = await ensureCanAccessRecordDepartment(
+      admin,
+      user.department,
+      `GET /api/users/${id}`,
+    );
+    if (denied) return denied;
+
     return ok(user);
   } catch (error) {
     return handleError(error);

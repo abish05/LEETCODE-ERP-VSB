@@ -21,6 +21,7 @@ export default async function AdministratorsPage() {
         name: admin.name,
         email: admin.email,
         role: admin.role,
+        department: admin.department,
       }}
     />
   );

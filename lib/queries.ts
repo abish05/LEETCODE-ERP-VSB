@@ -171,15 +171,25 @@ export async function solvedBetween(
 }
 
 /** Users with no solve at all in the trailing `days` window. */
-export async function findInactiveUserIds(days: number): Promise<string[]> {
+export async function findInactiveUserIds(
+  days: number,
+  department?: string,
+): Promise<string[]> {
   const since = utcMidnight();
   since.setUTCDate(since.getUTCDate() - days + 1);
 
   const [allUsers, activeRows] = await Promise.all([
-    prisma.user.findMany({ select: { id: true } }),
+    prisma.user.findMany({
+      where: department ? { department } : undefined,
+      select: { id: true },
+    }),
     prisma.dailySnapshot.groupBy({
       by: ["userId"],
-      where: { date: { gte: since }, todaySolved: { gt: 0 } },
+      where: {
+        date: { gte: since },
+        todaySolved: { gt: 0 },
+        ...(department ? { user: { department } } : {}),
+      },
       _sum: { todaySolved: true },
     }),
   ]);

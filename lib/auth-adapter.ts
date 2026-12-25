@@ -16,6 +16,7 @@ export function hashSessionToken(token: string): string {
 
 function toAdapterUser(admin: Admin): AdapterUser & {
   role: Admin["role"];
+  department: string | null;
   isActive: boolean;
   entraOid: string | null;
   entraTenantId: string | null;
@@ -27,6 +28,7 @@ function toAdapterUser(admin: Admin): AdapterUser & {
     name: admin.name,
     image: null,
     role: admin.role,
+    department: admin.department,
     isActive: admin.isActive,
     entraOid: admin.entraOid,
     entraTenantId: admin.entraTenantId,

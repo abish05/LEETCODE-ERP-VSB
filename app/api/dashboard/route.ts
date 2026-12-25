@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { handleError, ok, requireAdmin } from "@/lib/api";
+import { resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { findInactiveUserIds, solvedBetween } from "@/lib/queries";
 import { INACTIVE_THRESHOLD_DAYS, SETTING_KEYS } from "@/lib/constants";
@@ -23,11 +24,23 @@ function toTopUser(row: TopRow | null, value: number | null | undefined) {
 }
 
 export async function GET(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireAdmin();
   if (response) return response;
 
   try {
     const { searchParams } = new URL(request.url);
+    const scope = await resolveDepartmentScope(
+      admin,
+      searchParams.get("department"),
+      "GET /api/dashboard",
+    );
+    if (!scope.ok) return scope.response;
+
+    const deptWhere = scope.department ? { department: scope.department } : {};
+    const snapshotDeptWhere = scope.department
+      ? { user: { department: scope.department } }
+      : {};
+
     const trendDays = Math.min(
       180,
       Math.max(7, Number(searchParams.get("days") ?? 30) || 30),
@@ -49,6 +62,15 @@ export async function GET(request: NextRequest) {
     const inactiveDays =
       Number(inactiveSetting?.value) || INACTIVE_THRESHOLD_DAYS;
 
+    const scopedUserIds = scope.department
+      ? (
+          await prisma.user.findMany({
+            where: deptWhere,
+            select: { id: true },
+          })
+        ).map((u) => u.id)
+      : undefined;
+
     const [
       totalUsers,
       students,
@@ -65,11 +87,12 @@ export async function GET(request: NextRequest) {
       lastSync,
       inactiveIds,
     ] = await Promise.all([
-      prisma.user.count(),
-      prisma.user.count({ where: { role: "STUDENT" } }),
-      prisma.user.count({ where: { role: "STAFF" } }),
-      prisma.user.count({ where: { status: "INVALID_PROFILE" } }),
+      prisma.user.count({ where: deptWhere }),
+      prisma.user.count({ where: { ...deptWhere, role: "STUDENT" } }),
+      prisma.user.count({ where: { ...deptWhere, role: "STAFF" } }),
+      prisma.user.count({ where: { ...deptWhere, status: "INVALID_PROFILE" } }),
       prisma.user.aggregate({
+        where: deptWhere,
         _avg: {
           totalSolved: true,
           easySolved: true,
@@ -85,44 +108,54 @@ export async function GET(request: NextRequest) {
         },
         _max: { currentStreak: true },
       }),
-      prisma.user.count({ where: { todaySolved: { gt: 0 } } }),
-      prisma.user.aggregate({ _sum: { todaySolved: true } }),
+      prisma.user.count({ where: { ...deptWhere, todaySolved: { gt: 0 } } }),
+      prisma.user.aggregate({
+        where: deptWhere,
+        _sum: { todaySolved: true },
+      }),
       prisma.user.findFirst({
+        where: deptWhere,
         orderBy: { totalSolved: "desc" },
         select: { ...topSelect, totalSolved: true },
       }),
       prisma.user.findFirst({
-        where: { todaySolved: { gt: 0 } },
+        where: { ...deptWhere, todaySolved: { gt: 0 } },
         orderBy: { todaySolved: "desc" },
         select: { ...topSelect, todaySolved: true },
       }),
       prisma.user.findFirst({
+        where: deptWhere,
         orderBy: { currentStreak: "desc" },
         select: { ...topSelect, currentStreak: true },
       }),
       prisma.dailySnapshot.groupBy({
         by: ["date"],
-        where: { date: { gte: daysAgo(trendDays - 1) } },
+        where: { date: { gte: daysAgo(trendDays - 1) }, ...snapshotDeptWhere },
         _sum: { todaySolved: true, totalSolved: true },
         _count: { _all: true },
         orderBy: { date: "asc" },
       }),
       prisma.user.groupBy({
         by: ["department"],
+        where: deptWhere,
         _count: { _all: true },
         _sum: { totalSolved: true },
         _avg: { totalSolved: true },
         orderBy: { department: "asc" },
       }),
       prisma.syncLog.findFirst({ orderBy: { startedAt: "desc" } }),
-      findInactiveUserIds(inactiveDays),
+      findInactiveUserIds(inactiveDays, scope.department),
     ]);
 
     // Active-user counts per day need a second pass: groupBy cannot express
     // "count rows where todaySolved > 0" alongside the sums above.
     const activePerDay = await prisma.dailySnapshot.groupBy({
       by: ["date"],
-      where: { date: { gte: daysAgo(trendDays - 1) }, todaySolved: { gt: 0 } },
+      where: {
+        date: { gte: daysAgo(trendDays - 1) },
+        todaySolved: { gt: 0 },
+        ...snapshotDeptWhere,
+      },
       _count: { _all: true },
     });
     const activeMap = new Map(
@@ -133,12 +166,14 @@ export async function GET(request: NextRequest) {
     );
 
     const [weekSolved, prevWeekSolved, monthSolved, prevMonthSolved] =
-      await Promise.all([
-        solvedBetween(daysAgo(6), today),
-        solvedBetween(daysAgo(13), daysAgo(7)),
-        solvedBetween(daysAgo(29), today),
-        solvedBetween(daysAgo(59), daysAgo(30)),
-      ]);
+      scope.department && (!scopedUserIds || scopedUserIds.length === 0)
+        ? [0, 0, 0, 0]
+        : await Promise.all([
+            solvedBetween(daysAgo(6), today, scopedUserIds),
+            solvedBetween(daysAgo(13), daysAgo(7), scopedUserIds),
+            solvedBetween(daysAgo(29), today, scopedUserIds),
+            solvedBetween(daysAgo(59), daysAgo(30), scopedUserIds),
+          ]);
 
     const trend = trendRows.map((row) => {
       const date = row.date.toISOString().slice(0, 10);
