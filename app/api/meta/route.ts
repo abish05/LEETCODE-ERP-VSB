@@ -1,10 +1,16 @@
 import { handleError, ok, requireAdmin } from "@/lib/api";
+import { getAllOfficialDepartmentCodes } from "@/lib/departments";
 import { resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-/** Distinct filter values — restricted to assigned department for HOD and STAFF. */
+/**
+ * Distinct filter values.
+ * Institution-wide roles always receive all 7 official departments (including
+ * zero-student departments like AIML and MECH). HOD and STAFF strictly receive
+ * only their assigned department.
+ */
 export async function GET() {
   const { admin, response } = await requireAdmin();
   if (response) return response;
@@ -15,14 +21,7 @@ export async function GET() {
 
     const deptWhere = scope.department ? { department: scope.department } : {};
 
-    const [departments, years, sections] = await Promise.all([
-      scope.isScoped && scope.department
-        ? Promise.resolve([{ department: scope.department }])
-        : prisma.user.findMany({
-            distinct: ["department"],
-            select: { department: true },
-            orderBy: { department: "asc" },
-          }),
+    const [years, sections] = await Promise.all([
       prisma.user.findMany({
         distinct: ["year"],
         select: { year: true },
@@ -37,8 +36,13 @@ export async function GET() {
       }),
     ]);
 
+    const departments =
+      scope.isScoped && scope.department
+        ? [scope.department]
+        : getAllOfficialDepartmentCodes();
+
     return ok({
-      departments: departments.map((row) => row.department),
+      departments,
       years: years.map((row) => row.year).filter(Boolean) as string[],
       sections: sections.map((row) => row.section).filter(Boolean) as string[],
       scopedDepartment: scope.isScoped ? (scope.department ?? null) : null,

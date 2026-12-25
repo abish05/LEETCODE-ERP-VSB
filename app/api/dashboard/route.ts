@@ -5,6 +5,11 @@ import { resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { findInactiveUserIds, solvedBetween } from "@/lib/queries";
 import { INACTIVE_THRESHOLD_DAYS, SETTING_KEYS } from "@/lib/constants";
+import {
+  dedupeOfficialDepartments,
+  normalizeDepartment,
+  OFFICIAL_DEPARTMENT_CODES,
+} from "@/lib/departments";
 import { daysAgo, growth, utcMidnight } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -185,6 +190,39 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    // Normalize & merge department rows so all 7 official departments always
+    // appear (including zero-student AIML & MECH), with no duplicate aliases.
+    const deptBucketMap = new Map<string, { users: number; total: number }>();
+    for (const row of departmentRows) {
+      const canonical = normalizeDepartment(row.department);
+      if (!canonical) continue;
+      const existing = deptBucketMap.get(canonical) ?? { users: 0, total: 0 };
+      existing.users += row._count._all;
+      existing.total += row._sum.totalSolved ?? 0;
+      deptBucketMap.set(canonical, existing);
+    }
+
+    const orderedDepartments =
+      scope.isScoped && scope.department
+        ? [scope.department]
+        : dedupeOfficialDepartments(
+            [...OFFICIAL_DEPARTMENT_CODES, ...deptBucketMap.keys()],
+            { includeAllOfficial: true, includeUnknown: true },
+          );
+
+    const departments = orderedDepartments.map((department) => {
+      const entry = deptBucketMap.get(department) ?? { users: 0, total: 0 };
+      return {
+        department,
+        users: entry.users,
+        total: entry.total,
+        average:
+          entry.users > 0
+            ? Math.round((entry.total / entry.users) * 10) / 10
+            : 0,
+      };
+    });
+
     return ok({
       totals: {
         users: totalUsers,
@@ -219,12 +257,7 @@ export async function GET(request: NextRequest) {
       mostActiveToday: toTopUser(mostActiveToday, mostActiveToday?.todaySolved),
       longestStreak: toTopUser(longestStreak, longestStreak?.currentStreak),
       trend,
-      departments: departmentRows.map((row) => ({
-        department: row.department,
-        users: row._count._all,
-        total: row._sum.totalSolved ?? 0,
-        average: Math.round((row._avg.totalSolved ?? 0) * 10) / 10,
-      })),
+      departments,
       lastSync: lastSync
         ? {
             at: (lastSync.finishedAt ?? lastSync.startedAt).toISOString(),

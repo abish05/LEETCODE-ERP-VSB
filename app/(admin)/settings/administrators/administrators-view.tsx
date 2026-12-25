@@ -67,8 +67,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DEPARTMENTS } from "@/lib/constants";
 import type { DepartmentCorrectionPlan } from "@/lib/department-correction";
+import {
+  getAllOfficialDepartmentCodes,
+  getDepartmentName,
+} from "@/lib/departments";
 import { mutateJson, useApi } from "@/lib/hooks";
 import {
   ADMIN_ROLES,
@@ -192,19 +195,12 @@ export function AdministratorsView({
   const { data: allData, mutate: mutateAll } = useApi<{ admins: AdminRow[] }>(
     "/api/admins",
   );
-  const { data: metaData } = useApi<{ departments: string[] }>("/api/meta");
 
   const admins = data?.admins ?? [];
   const allAdmins = allData?.admins ?? admins;
 
-  const departmentOptions = useMemo(() => {
-    const set = new Set<string>(DEPARTMENTS);
-    for (const d of metaData?.departments ?? []) set.add(d);
-    for (const a of allAdmins) {
-      if (a.department) set.add(a.department);
-    }
-    return [...set].sort();
-  }, [metaData, allAdmins]);
+  // Always expose strictly the seven official departments (no legacy aliases or duplicates).
+  const departmentOptions = useMemo(() => getAllOfficialDepartmentCodes(), []);
 
   const stats = useMemo(() => {
     const total = allAdmins.length;
@@ -863,7 +859,7 @@ function AdminFormDialog({
                   ) : null}
                   {departments.map((d) => (
                     <SelectItem key={d} value={d}>
-                      {d}
+                      {d} — {getDepartmentName(d)}
                     </SelectItem>
                   ))}
                 </SelectContent>

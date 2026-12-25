@@ -107,10 +107,8 @@ export function average(values: number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
 
-/** Turns "  cSe " into "CSE" so imported departments group correctly. */
-export function normalizeDepartment(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, " ");
-}
+/** Re-exported from the centralized registry so approved aliases always apply. */
+export { normalizeDepartment } from "./departments";
 
 /** Escapes a value for CSV output. */
 export function csvCell(value: unknown): string {

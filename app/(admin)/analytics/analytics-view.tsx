@@ -31,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getDepartmentName } from "@/lib/departments";
 import { fetcher, useApi } from "@/lib/hooks";
 import type { DepartmentAnalyticsDTO } from "@/lib/types";
 import { formatDecimal, formatNumber } from "@/lib/utils";
@@ -63,6 +64,7 @@ export function DepartmentAnalyticsView({
     );
     return all.rows.map((row) => ({
       Department: row.department,
+      "Department Name": getDepartmentName(row.department),
       Users: row.users,
       Students: row.students,
       Staff: row.staff,
@@ -295,7 +297,10 @@ function DepartmentCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold tracking-tight">{row.department}</h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[11px] font-medium text-muted-foreground">
+            {getDepartmentName(row.department)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {formatNumber(row.users)} tracked ·{" "}
             {formatNumber(row.students)} student{row.students === 1 ? "" : "s"} ·{" "}
             {formatNumber(row.staff)} staff

@@ -1,5 +1,6 @@
 import { Prisma, type Role, type UserStatus } from "@prisma/client";
 
+import { normalizeDepartment } from "./departments";
 import { prisma } from "./prisma";
 import { utcMidnight } from "./utils";
 
@@ -28,7 +29,9 @@ export function buildUserWhere(
   }
 
   const department = searchParams.get("department");
-  if (department && department !== "all") where.department = department;
+  if (department && department !== "all") {
+    where.department = normalizeDepartment(department);
+  }
 
   const role = searchParams.get("role");
   if (role === "STUDENT" || role === "STAFF") where.role = role as Role;

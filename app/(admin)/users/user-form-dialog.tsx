@@ -22,7 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DEPARTMENTS, SECTIONS, YEARS } from "@/lib/constants";
+import { SECTIONS, YEARS } from "@/lib/constants";
+import {
+  getAllOfficialDepartmentCodes,
+  getDepartmentName,
+  normalizeDepartment,
+} from "@/lib/departments";
 import { mutateJson } from "@/lib/hooks";
 import type { TrackedUserDTO } from "@/lib/types";
 
@@ -71,7 +76,7 @@ export function UserFormDialog({
         ? {
             registerNo: user.registerNo,
             name: user.name,
-            department: user.department,
+            department: normalizeDepartment(user.department),
             year: user.year ?? "1",
             section: user.section ?? "A",
             role: user.role,
@@ -122,11 +127,8 @@ export function UserFormDialog({
     }
   }
 
-  // The department list combines the standard branches with whatever the
-  // spreadsheet actually contained, so an edit never loses an unusual value.
-  const departmentOptions = Array.from(
-    new Set([...DEPARTMENTS, values.department].filter(Boolean)),
-  ).sort();
+  // Always expose exactly the seven official department options.
+  const departmentOptions = getAllOfficialDepartmentCodes();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -193,7 +195,7 @@ export function UserFormDialog({
               <SelectContent>
                 {departmentOptions.map((department) => (
                   <SelectItem key={department} value={department}>
-                    {department}
+                    {department} — {getDepartmentName(department)}
                   </SelectItem>
                 ))}
               </SelectContent>

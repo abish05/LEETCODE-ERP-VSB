@@ -12,8 +12,11 @@ import {
 import { ensureCanAccessRecordDepartment } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { USER_SELECT } from "@/lib/queries";
+import {
+  OFFICIAL_DEPARTMENT_CODES,
+  resolveOfficialDepartment,
+} from "@/lib/departments";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
-import { normalizeDepartment } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -74,8 +77,15 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     if (patch.registerNo !== undefined)
       data.registerNo = patch.registerNo.toUpperCase();
     if (patch.name !== undefined) data.name = patch.name;
-    if (patch.department !== undefined)
-      data.department = normalizeDepartment(patch.department);
+    if (patch.department !== undefined) {
+      const canonicalDepartment = resolveOfficialDepartment(patch.department);
+      if (!canonicalDepartment) {
+        return badRequest(
+          `Invalid department "${patch.department}". Allowed departments: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.`,
+        );
+      }
+      data.department = canonicalDepartment;
+    }
     if (patch.role !== undefined) data.role = patch.role;
     if (patch.email !== undefined) data.email = patch.email || null;
     if (patch.status !== undefined) data.status = patch.status;

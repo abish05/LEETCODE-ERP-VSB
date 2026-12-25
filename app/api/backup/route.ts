@@ -9,8 +9,8 @@ import {
   requireWriter,
 } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { normalizeDepartment } from "@/lib/departments";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
-import { normalizeDepartment } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;

@@ -6,6 +6,11 @@ import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-s
 import { prisma } from "@/lib/prisma";
 import { findInactiveUserIds } from "@/lib/queries";
 import { INACTIVE_THRESHOLD_DAYS, SETTING_KEYS } from "@/lib/constants";
+import {
+  dedupeOfficialDepartments,
+  normalizeDepartment,
+  OFFICIAL_DEPARTMENT_CODES,
+} from "@/lib/departments";
 import { daysAgo, utcMidnight } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -90,44 +95,104 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const activeTodayMap = new Map(
-      activeTodayRows.map((row) => [row.department, row._count._all]),
-    );
+    const activeTodayMap = new Map<string, number>();
+    for (const row of activeTodayRows) {
+      const dept = normalizeDepartment(row.department);
+      activeTodayMap.set(dept, (activeTodayMap.get(dept) ?? 0) + row._count._all);
+    }
     const inactiveMap = new Map<string, number>();
     for (const row of inactiveRows) {
-      inactiveMap.set(row.department, (inactiveMap.get(row.department) ?? 0) + 1);
+      const dept = normalizeDepartment(row.department);
+      inactiveMap.set(dept, (inactiveMap.get(dept) ?? 0) + 1);
     }
     const weekMap = new Map<string, number>();
     for (const row of weekRows) {
-      const dept = row.user.department;
+      const dept = normalizeDepartment(row.user.department);
       weekMap.set(dept, (weekMap.get(dept) ?? 0) + row.todaySolved);
     }
 
     const studentCounts = new Map<string, number>();
     const staffCounts = new Map<string, number>();
     for (const row of roleCounts) {
+      const dept = normalizeDepartment(row.department);
       const target = row.role === "STAFF" ? staffCounts : studentCounts;
-      target.set(row.department, row._count._all);
+      target.set(dept, (target.get(dept) ?? 0) + row._count._all);
     }
 
-    // Top / most-active / least-active per department.
-    const departments = grouped.map((row) => row.department);
+    // Aggregate grouped DB rows under canonical normalized department codes so
+    // aliases/casing can never produce duplicate cards or chart bars.
+    const aggMap = new Map<
+      string,
+      {
+        users: number;
+        totalSolved: number;
+        streakSum: number;
+        easy: number;
+        medium: number;
+        hard: number;
+      }
+    >();
+    const rawDeptsByCanonical = new Map<string, Set<string>>();
+
+    for (const row of grouped) {
+      const canonical = normalizeDepartment(row.department);
+      if (!canonical) continue;
+      const entry = aggMap.get(canonical) ?? {
+        users: 0,
+        totalSolved: 0,
+        streakSum: 0,
+        easy: 0,
+        medium: 0,
+        hard: 0,
+      };
+      entry.users += row._count._all;
+      entry.totalSolved += row._sum.totalSolved ?? 0;
+      entry.streakSum += (row._avg.currentStreak ?? 0) * row._count._all;
+      entry.easy += row._sum.easySolved ?? 0;
+      entry.medium += row._sum.mediumSolved ?? 0;
+      entry.hard += row._sum.hardSolved ?? 0;
+      aggMap.set(canonical, entry);
+
+      const rawSet = rawDeptsByCanonical.get(canonical) ?? new Set<string>();
+      rawSet.add(row.department);
+      rawDeptsByCanonical.set(canonical, rawSet);
+    }
+
+    // Always include all 7 official departments (even with 0 students) for
+    // institution-wide roles; strictly keep assigned department for HOD/STAFF.
+    const departments =
+      scope.isScoped && scope.department
+        ? [scope.department]
+        : dedupeOfficialDepartments(
+            [...OFFICIAL_DEPARTMENT_CODES, ...aggMap.keys()],
+            { includeAllOfficial: true, includeUnknown: true },
+          );
+
+    // Top / most-active / least-active per department (skip zero-user depts).
     const highlights = await Promise.all(
       departments.map(async (department) => {
-        const scope = { ...where, department };
+        const entry = aggMap.get(department);
+        if (!entry || entry.users === 0) {
+          return { department, top: null, active: null, least: null };
+        }
+        const rawNames = [...(rawDeptsByCanonical.get(department) ?? [department])];
+        const deptScope: Prisma.UserWhereInput = {
+          ...where,
+          department: rawNames.length === 1 ? rawNames[0] : { in: rawNames },
+        };
         const [top, active, least] = await Promise.all([
           prisma.user.findFirst({
-            where: scope,
+            where: deptScope,
             orderBy: [{ totalSolved: "desc" }, { name: "asc" }],
             select: { name: true, registerNo: true, totalSolved: true },
           }),
           prisma.user.findFirst({
-            where: { ...scope, todaySolved: { gt: 0 } },
+            where: { ...deptScope, todaySolved: { gt: 0 } },
             orderBy: [{ todaySolved: "desc" }, { name: "asc" }],
             select: { name: true, registerNo: true, todaySolved: true },
           }),
           prisma.user.findFirst({
-            where: scope,
+            where: deptScope,
             orderBy: [{ totalSolved: "asc" }, { name: "asc" }],
             select: { name: true, registerNo: true, totalSolved: true },
           }),
@@ -139,22 +204,36 @@ export async function GET(request: NextRequest) {
       highlights.map((row) => [row.department, row]),
     );
 
-    const rows = grouped.map((row) => {
-      const highlight = highlightMap.get(row.department);
+    const rows = departments.map((department) => {
+      const entry = aggMap.get(department) ?? {
+        users: 0,
+        totalSolved: 0,
+        streakSum: 0,
+        easy: 0,
+        medium: 0,
+        hard: 0,
+      };
+      const highlight = highlightMap.get(department);
       return {
-        department: row.department,
-        users: row._count._all,
-        students: studentCounts.get(row.department) ?? 0,
-        staff: staffCounts.get(row.department) ?? 0,
-        totalSolved: row._sum.totalSolved ?? 0,
-        averageSolved: Math.round((row._avg.totalSolved ?? 0) * 10) / 10,
-        averageStreak: Math.round((row._avg.currentStreak ?? 0) * 10) / 10,
-        easy: row._sum.easySolved ?? 0,
-        medium: row._sum.mediumSolved ?? 0,
-        hard: row._sum.hardSolved ?? 0,
-        activeToday: activeTodayMap.get(row.department) ?? 0,
-        inactive: inactiveMap.get(row.department) ?? 0,
-        solvedThisWeek: weekMap.get(row.department) ?? 0,
+        department,
+        users: entry.users,
+        students: studentCounts.get(department) ?? 0,
+        staff: staffCounts.get(department) ?? 0,
+        totalSolved: entry.totalSolved,
+        averageSolved:
+          entry.users > 0
+            ? Math.round((entry.totalSolved / entry.users) * 10) / 10
+            : 0,
+        averageStreak:
+          entry.users > 0
+            ? Math.round((entry.streakSum / entry.users) * 10) / 10
+            : 0,
+        easy: entry.easy,
+        medium: entry.medium,
+        hard: entry.hard,
+        activeToday: activeTodayMap.get(department) ?? 0,
+        inactive: inactiveMap.get(department) ?? 0,
+        solvedThisWeek: weekMap.get(department) ?? 0,
         topPerformer: highlight?.top ?? null,
         mostActive: highlight?.active ?? null,
         leastActive: highlight?.least ?? null,

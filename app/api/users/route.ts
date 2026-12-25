@@ -12,8 +12,11 @@ import {
 import { applyDepartmentWhere, resolveDepartmentScope } from "@/lib/department-scope";
 import { prisma } from "@/lib/prisma";
 import { buildUserOrderBy, buildUserWhere, USER_SELECT } from "@/lib/queries";
+import {
+  OFFICIAL_DEPARTMENT_CODES,
+  resolveOfficialDepartment,
+} from "@/lib/departments";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
-import { normalizeDepartment } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -92,13 +95,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const canonicalDepartment = resolveOfficialDepartment(data.department);
+    if (!canonicalDepartment) {
+      return badRequest(
+        `Invalid department "${data.department}". Allowed departments: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.`,
+      );
+    }
+
     const isStaff = data.role === "STAFF";
 
     const user = await prisma.user.create({
       data: {
         registerNo: data.registerNo.toUpperCase(),
         name: data.name,
-        department: normalizeDepartment(data.department),
+        department: canonicalDepartment,
         year: isStaff ? null : data.year || null,
         // Upper-cased to match the importer, so "a" and "A" stay one section.
         section: isStaff ? null : data.section?.toUpperCase() || null,

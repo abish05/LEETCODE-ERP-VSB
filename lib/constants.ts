@@ -1,3 +1,5 @@
+import { OFFICIAL_DEPARTMENT_CODES } from "./departments";
+
 export const APP_NAME = "LeetTrack AI";
 export const APP_TAGLINE = "Enterprise LeetCode Analytics Platform";
 export const COLLEGE_NAME = "V.S.B. College of Engineering Technical Campus";
@@ -20,17 +22,8 @@ export const SPLIT_BUCKETS = [
 /** Users with zero solved are reported separately so they never hide in "1–10". */
 export const ZERO_BUCKET = { id: "b0", label: "0 (Not Started)", min: 0, max: 0 };
 
-export const DEPARTMENTS = [
-  "CSE",
-  "AIDS",
-  "AIML",
-  "IT",
-  "ECE",
-  "EEE",
-  "MECH",
-  "CIVIL",
-  "AGRI",
-] as const;
+/** Official seven departments, sourced from centralized `lib/departments.ts`. */
+export const DEPARTMENTS = OFFICIAL_DEPARTMENT_CODES;
 
 export const YEARS = ["1", "2", "3", "4"] as const;
 export const SECTIONS = ["A", "B", "C", "D"] as const;

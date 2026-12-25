@@ -11,6 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  dedupeOfficialDepartments,
+  getDepartmentName,
+  OFFICIAL_DEPARTMENT_CODES,
+} from "@/lib/departments";
 import { useApi } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -107,9 +112,12 @@ export function FilterBar({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All departments</SelectItem>
-              {(meta?.departments ?? []).map((department) => (
+              {dedupeOfficialDepartments(
+                meta?.departments ?? OFFICIAL_DEPARTMENT_CODES,
+                { includeAllOfficial: true },
+              ).map((department) => (
                 <SelectItem key={department} value={department}>
-                  {department}
+                  {department} — {getDepartmentName(department)}
                 </SelectItem>
               ))}
             </SelectContent>

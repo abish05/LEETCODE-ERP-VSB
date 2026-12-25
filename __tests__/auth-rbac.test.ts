@@ -335,12 +335,15 @@ describe("Audit archive CSV export safety", () => {
 });
 
 describe("Register-number parsing & verified department correction engine", () => {
-  it("exposes ONLY verified branch code mappings (104=CSE, 205=IT)", () => {
-    assert.deepEqual({ ...VERIFIED_BRANCH_CODES }, { "104": "CSE", "205": "IT" });
+  it("exposes ONLY verified branch code mappings (104=CSE, 106=ECE, 205=IT)", () => {
+    assert.deepEqual(
+      { ...VERIFIED_BRANCH_CODES },
+      { "104": "CSE", "106": "ECE", "205": "IT" },
+    );
     assert.equal(mapBranchCodeToDepartment("104"), "CSE");
+    assert.equal(mapBranchCodeToDepartment("106"), "ECE");
     assert.equal(mapBranchCodeToDepartment("205"), "IT");
     assert.equal(mapBranchCodeToDepartment("105"), null);
-    assert.equal(mapBranchCodeToDepartment("106"), null);
     assert.equal(mapBranchCodeToDepartment("243"), null);
     assert.equal(mapBranchCodeToDepartment("234"), null);
   });
@@ -398,9 +401,9 @@ describe("Register-number parsing & verified department correction engine", () =
       },
       {
         id: "u4",
-        registerNo: "723725106010",
-        name: "Unknown Branch 106",
-        department: "ECE",
+        registerNo: "723725243010",
+        name: "Unknown Branch 243",
+        department: "AI&DS",
         role: "STUDENT",
       },
       {
@@ -435,7 +438,7 @@ describe("Register-number parsing & verified department correction engine", () =
       ],
     );
 
-    assert.deepEqual(plan.unknownBranchSummary, [{ branchCode: "106", count: 1 }]);
+    assert.deepEqual(plan.unknownBranchSummary, [{ branchCode: "243", count: 1 }]);
     assert.deepEqual(
       plan.malformed.map((m) => [m.id, m.reason]),
       [

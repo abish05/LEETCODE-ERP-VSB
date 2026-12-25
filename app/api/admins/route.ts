@@ -10,10 +10,14 @@ import {
   requireSuperAdmin,
 } from "@/lib/api";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  normalizeDepartment,
+  OFFICIAL_DEPARTMENT_CODES,
+  resolveOfficialDepartment,
+} from "@/lib/departments";
 import { isValidGuid, normalizeGuid } from "@/lib/entra-config";
 import { prisma } from "@/lib/prisma";
 import { ADMIN_ROLES, requiresDepartment, type AdminRole } from "@/lib/roles";
-import { normalizeDepartment } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -129,13 +133,22 @@ export async function POST(request: NextRequest) {
     const entraTenantId = parsed.data.entraTenantId || null;
     const entraOid = parsed.data.entraOid || null;
 
-    if (requiresDepartment(role) && !rawDept) {
-      return badRequest(
-        `A department assignment is required for the ${role} role.`,
-      );
+    if (requiresDepartment(role)) {
+      if (!rawDept) {
+        return badRequest(
+          `A department assignment is required for the ${role} role.`,
+        );
+      }
+      if (!resolveOfficialDepartment(rawDept)) {
+        return badRequest(
+          `Invalid department "${rawDept}". Allowed departments: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.`,
+        );
+      }
     }
 
-    const department = requiresDepartment(role) ? rawDept : null;
+    const department = requiresDepartment(role)
+      ? resolveOfficialDepartment(rawDept)
+      : null;
 
     if (entraOid && !entraTenantId) {
       return badRequest(
@@ -240,17 +253,28 @@ export async function PATCH(request: NextRequest) {
     }
 
     const nextRole: AdminRole = role ?? target.role;
-    const nextDepartment = requiresDepartment(nextRole)
+    const rawNextDept = requiresDepartment(nextRole)
       ? parsed.data.department !== undefined
         ? parsed.data.department || null
         : target.department
       : null;
 
-    if (requiresDepartment(nextRole) && !nextDepartment) {
-      return badRequest(
-        `A department assignment is required for the ${nextRole} role.`,
-      );
+    if (requiresDepartment(nextRole)) {
+      if (!rawNextDept) {
+        return badRequest(
+          `A department assignment is required for the ${nextRole} role.`,
+        );
+      }
+      if (!resolveOfficialDepartment(rawNextDept)) {
+        return badRequest(
+          `Invalid department "${rawNextDept}". Allowed departments: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.`,
+        );
+      }
     }
+
+    const nextDepartment = requiresDepartment(nextRole)
+      ? resolveOfficialDepartment(rawNextDept)
+      : null;
 
     const data: {
       name?: string;

@@ -2,8 +2,11 @@ import * as XLSX from "xlsx";
 import type { Role } from "@prisma/client";
 
 import { IMPORT_COLUMNS, IMPORT_TEMPLATE_HEADERS } from "./constants";
+import {
+  OFFICIAL_DEPARTMENT_CODES,
+  resolveOfficialDepartment,
+} from "./departments";
 import { isValidUsername, sanitizeUsername } from "./leetcode";
-import { normalizeDepartment } from "./utils";
 
 export interface ParsedRow {
   rowNumber: number;
@@ -253,12 +256,14 @@ export function parseSpreadsheet(
 
     const registerNo = get(row, "registerNo").toUpperCase();
     const name = get(row, "name");
-    const department = normalizeDepartment(get(row, "department"));
+    const rawDepartment = get(row, "department").trim();
+    const canonicalDepartment = resolveOfficialDepartment(rawDepartment);
+    const department = canonicalDepartment ?? rawDepartment;
     const rawUsername = get(row, "leetcodeUsername");
     const leetcodeUsername = sanitizeUsername(rawUsername);
 
     // Skip fully blank rows — trailing empties are extremely common in Excel.
-    if (!registerNo && !name && !rawUsername && !department) continue;
+    if (!registerNo && !name && !rawUsername && !rawDepartment) continue;
 
     const reject = (reason: string, kind: RowIssue["kind"] = "invalid") => {
       issues.push({
@@ -278,8 +283,14 @@ export function parseSpreadsheet(
       reject("Name is empty");
       continue;
     }
-    if (!department) {
+    if (!rawDepartment) {
       reject("Department is empty");
+      continue;
+    }
+    if (!canonicalDepartment) {
+      reject(
+        `Unknown department "${rawDepartment}". Allowed values: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}`,
+      );
       continue;
     }
     if (!rawUsername) {

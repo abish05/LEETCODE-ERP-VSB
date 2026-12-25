@@ -10,17 +10,17 @@
  *
  * IMPORTANT:
  * Only verified mappings are configured below. Do NOT invent mappings for
- * unverified branch codes (e.g. 105, 106, 234, 243). Unknown branch codes and
+ * unverified branch codes (e.g. 105, 234, 243). Unknown branch codes and
  * malformed register numbers MUST remain unchanged.
  */
 
+import { VERIFIED_BRANCH_CODES as REGISTRY_BRANCH_CODES } from "./departments";
+
 export const EXPECTED_COLLEGE_CODE = "7237";
 
-/** Verified Anna University / institutional branch-code mappings ONLY. */
-export const VERIFIED_BRANCH_CODES: Readonly<Record<string, string>> = Object.freeze({
-  "104": "CSE",
-  "205": "IT",
-});
+/** Verified institutional branch-code mappings, sourced from `lib/departments.ts`. */
+export const VERIFIED_BRANCH_CODES: Readonly<Record<string, string>> =
+  REGISTRY_BRANCH_CODES;
 
 export interface ParsedRegisterNumber {
   valid: true;
