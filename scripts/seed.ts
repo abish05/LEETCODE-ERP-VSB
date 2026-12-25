@@ -1,70 +1,41 @@
 /**
- * Seeds the single administrator account and the default settings.
+ * Seeds default application settings.
  *
- * Safe to run repeatedly: it upserts, so re-running after changing
- * ADMIN_PASSWORD simply re-hashes the password for the existing account.
+ * Safe to run repeatedly — never overwrites customised settings and never
+ * creates password-based administrator accounts. To bootstrap your initial
+ * Microsoft Entra ID SUPER_ADMIN, run:
  *
- *   npm run db:seed
+ *   npm run bootstrap:admin
  */
-import { config } from "dotenv";
-import bcrypt from "bcryptjs";
+import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 
 import { DEFAULT_SETTINGS } from "../lib/constants";
 
-config();
-
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD ?? "";
-  const name = process.env.ADMIN_NAME ?? "Administrator";
-
-  if (!email || !password) {
-    throw new Error(
-      "ADMIN_EMAIL and ADMIN_PASSWORD must be set in .env before seeding.",
-    );
-  }
-
-  if (password.length < 8) {
-    throw new Error("ADMIN_PASSWORD must be at least 8 characters long.");
-  }
-
-  const passwordHash = await bcrypt.hash(password, 12);
-
-  const admin = await prisma.admin.upsert({
-    where: { email },
-    create: { email, name, passwordHash },
-    update: { name, passwordHash },
-  });
-
-  console.log(`✓ Administrator ready: ${admin.email}`);
-
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     await prisma.setting.upsert({
       where: { key },
       create: { key, value },
-      // Never clobber a value the admin has already customised.
       update: {},
     });
   }
   console.log(`✓ ${Object.keys(DEFAULT_SETTINGS).length} default settings ready`);
 
-  const otherAdmins = await prisma.admin.count({
-    where: { email: { not: email } },
+  const superAdmins = await prisma.admin.count({
+    where: { role: "SUPER_ADMIN", isActive: true },
   });
-  if (otherAdmins > 0) {
+  console.log(`ℹ Active SUPER_ADMIN account(s): ${superAdmins}`);
+  if (superAdmins === 0) {
     console.log(
-      `ℹ ${otherAdmins} other admin account(s) also exist in the database.`,
+      "  Next: set SUPER_ADMIN_EMAIL and SUPER_ADMIN_TENANT_ID, then run `npm run bootstrap:admin`.",
     );
   }
 
   const users = await prisma.user.count();
   console.log(`\nDatabase currently tracks ${users} user(s).`);
-  if (users === 0) {
-    console.log("  Next: sign in and upload your spreadsheet at /import");
-  }
 }
 
 main()

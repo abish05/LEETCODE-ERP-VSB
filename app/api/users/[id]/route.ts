@@ -1,7 +1,14 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { badRequest, handleError, notFound, ok, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  handleError,
+  notFound,
+  ok,
+  requireAdmin,
+  requireWriter,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { USER_SELECT } from "@/lib/queries";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
@@ -42,7 +49,7 @@ export async function GET(_request: NextRequest, { params }: Context) {
 }
 
 export async function PATCH(request: NextRequest, { params }: Context) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("PATCH /api/users/[id]");
   if (response) return response;
 
   try {
@@ -101,7 +108,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
 }
 
 export async function DELETE(_request: NextRequest, { params }: Context) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("DELETE /api/users/[id]");
   if (response) return response;
 
   try {

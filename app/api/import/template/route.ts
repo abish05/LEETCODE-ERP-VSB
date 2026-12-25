@@ -1,11 +1,11 @@
-import { handleError, requireAdmin } from "@/lib/api";
+import { handleError, requireWriter } from "@/lib/api";
 import { buildTemplateWorkbook } from "@/lib/import";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("GET /api/import/template");
   if (response) return response;
 
   try {

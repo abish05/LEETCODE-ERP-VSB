@@ -1,7 +1,14 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { badRequest, handleError, ok, readPagination, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  handleError,
+  ok,
+  readPagination,
+  requireAdmin,
+  requireWriter,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { buildUserOrderBy, buildUserWhere, USER_SELECT } from "@/lib/queries";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
@@ -56,7 +63,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("POST /api/users");
   if (response) return response;
 
   try {

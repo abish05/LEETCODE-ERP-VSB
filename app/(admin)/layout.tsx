@@ -1,20 +1,19 @@
 import { redirect } from "next/navigation";
 
-import { auth, signOut } from "@/auth";
-import { AdminShell } from "@/components/layout/admin-shell";
-
+import { signOut } from "@/auth";
 import { AdminHeartbeat } from "@/components/layout/admin-heartbeat";
+import { AdminShell } from "@/components/layout/admin-shell";
+import { getCurrentAdmin } from "@/lib/auth-guard";
 
 export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const session = await auth();
+  const admin = await getCurrentAdmin();
 
-  // Proxy already enforces this; the second check keeps the layout safe if
-  // the matcher is ever loosened.
-  if (!session?.user) redirect("/login");
+  // Authoritative server-side check against PostgreSQL (session validity + isActive).
+  if (!admin) redirect("/login");
 
   async function handleSignOut() {
     "use server";
@@ -26,8 +25,10 @@ export default async function AdminLayout({
       <AdminHeartbeat />
       <AdminShell
         admin={{
-          name: session.user.name ?? "Administrator",
-          email: session.user.email ?? "",
+          id: admin.id,
+          name: admin.name,
+          email: admin.email,
+          role: admin.role,
         }}
         signOutAction={handleSignOut}
       >

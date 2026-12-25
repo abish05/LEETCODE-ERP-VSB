@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useCurrentAdmin } from "@/components/layout/admin-role-context";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { mutateJson, useApi } from "@/lib/hooks";
+import { canWriteData } from "@/lib/roles";
 import type { NotificationDTO } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
 
@@ -74,6 +76,9 @@ const TYPE_META: Record<
 };
 
 export function NotificationsView() {
+  const { role } = useCurrentAdmin();
+  const canWrite = canWriteData(role);
+
   const [type, setType] = useState("all");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,25 +159,29 @@ export function NotificationsView() {
             >
               Unread only
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={markAllRead}
-              disabled={busy || unreadCount === 0}
-            >
-              <CheckCheck />
-              Mark all read
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={clearAll}
-              disabled={busy || rows.length === 0}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 />
-              Clear
-            </Button>
+            {canWrite ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={markAllRead}
+                  disabled={busy || unreadCount === 0}
+                >
+                  <CheckCheck />
+                  Mark all read
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearAll}
+                  disabled={busy || rows.length === 0}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 />
+                  Clear
+                </Button>
+              </>
+            ) : null}
           </>
         }
       />
@@ -239,14 +248,16 @@ export function NotificationsView() {
                     </div>
                   </div>
 
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => toggleRead(row)}
-                    className="shrink-0 text-xs"
-                  >
-                    {row.read ? "Mark unread" : "Mark read"}
-                  </Button>
+                  {canWrite ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => toggleRead(row)}
+                      className="shrink-0 text-xs"
+                    >
+                      {row.read ? "Mark unread" : "Mark read"}
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}

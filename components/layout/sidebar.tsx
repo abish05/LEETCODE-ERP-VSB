@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { COLLEGE_LOCATION, COLLEGE_NAME } from "@/lib/constants";
 
+import { hasRole, type AdminRole } from "@/lib/roles";
 import { NAV_SECTIONS } from "./nav-items";
 
 function isActive(pathname: string, href: string, deep?: boolean) {
@@ -18,12 +19,25 @@ function isActive(pathname: string, href: string, deep?: boolean) {
   return deep ? pathname.startsWith(`${href}/`) : false;
 }
 
-export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+export function SidebarNav({
+  role,
+  onNavigate,
+}: {
+  role: AdminRole;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
+
+  const visibleSections = NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter(
+      (item) => !item.allowedRoles || hasRole(role, item.allowedRoles),
+    ),
+  })).filter((section) => section.items.length > 0);
 
   return (
     <nav className="flex-1 space-y-6 overflow-y-auto scrollbar-thin px-3 py-5">
-      {NAV_SECTIONS.map((section) => (
+      {visibleSections.map((section) => (
         <div key={section.heading}>
           <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/35">
             {section.heading}
@@ -68,9 +82,11 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function Sidebar({
+  role,
   open,
   onClose,
 }: {
+  role: AdminRole;
   open: boolean;
   onClose: () => void;
 }) {
@@ -108,7 +124,7 @@ export function Sidebar({
           </Button>
         </div>
 
-        <SidebarNav onNavigate={onClose} />
+        <SidebarNav role={role} onNavigate={onClose} />
 
         <div className="border-t border-white/10 px-4 py-4 text-[11px] leading-relaxed text-white/40">
           <p className="font-semibold text-white/60">{COLLEGE_NAME}</p>

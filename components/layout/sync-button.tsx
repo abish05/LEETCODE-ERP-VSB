@@ -7,6 +7,8 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { mutateJson } from "@/lib/hooks";
+import { canWriteData } from "@/lib/roles";
+import { useCurrentAdmin } from "./admin-role-context";
 
 interface SyncResponse {
   total: number;
@@ -36,6 +38,11 @@ export function SyncButton({
 }) {
   const [running, setRunning] = useState(false);
   const { mutate } = useSWRConfig();
+  const { role } = useCurrentAdmin();
+
+  if (!canWriteData(role)) {
+    return null;
+  }
 
   async function run() {
     setRunning(true);

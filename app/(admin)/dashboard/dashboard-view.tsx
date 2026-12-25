@@ -28,6 +28,7 @@ import {
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { EmptyState, ErrorState } from "@/components/shared/states";
+import { useCurrentAdmin } from "@/components/layout/admin-role-context";
 import { SyncButton } from "@/components/layout/sync-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,10 +48,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useApi } from "@/lib/hooks";
+import { canWriteData } from "@/lib/roles";
 import type { DashboardStats, TopUser } from "@/lib/types";
 import { formatDecimal, formatNumber, initials, timeAgo } from "@/lib/utils";
 
 export function DashboardView() {
+  const { role } = useCurrentAdmin();
+  const canWrite = canWriteData(role);
   const [days, setDays] = useState("30");
   const { data, error, isLoading, mutate } = useApi<DashboardStats>(
     `/api/dashboard?days=${days}`,
@@ -99,9 +103,11 @@ export function DashboardView() {
             title="No users are being tracked yet"
             description="Upload your student and staff spreadsheet to start collecting daily LeetCode statistics."
             action={
-              <Button asChild variant="navy" className="mt-1">
-                <Link href="/import">Import users</Link>
-              </Button>
+              canWrite ? (
+                <Button asChild variant="navy" className="mt-1">
+                  <Link href="/import">Import users</Link>
+                </Button>
+              ) : undefined
             }
           />
         </Card>

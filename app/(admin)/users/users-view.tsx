@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useCurrentAdmin } from "@/components/layout/admin-role-context";
 import { ExportMenu } from "@/components/shared/export-menu";
 import {
   EMPTY_FILTERS,
@@ -60,6 +61,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fetcher, mutateJson, useApi } from "@/lib/hooks";
+import { canWriteData } from "@/lib/roles";
 import type { Paginated, TrackedUserDTO } from "@/lib/types";
 import { buildQuery, formatNumber, timeAgo } from "@/lib/utils";
 
@@ -75,6 +77,9 @@ type SortKey =
   | "ranking";
 
 export function UsersView() {
+  const { role: adminRole } = useCurrentAdmin();
+  const canWrite = canWriteData(adminRole);
+
   const [filters, setFilters] = useState<FilterState>({ ...EMPTY_FILTERS });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -192,22 +197,26 @@ export function UsersView() {
               subtitle={`${formatNumber(data?.total ?? 0)} records`}
               disabled={isLoading}
             />
-            <Button asChild variant="outline" size="sm">
-              <Link href="/import">
-                <Upload />
-                Import
-              </Link>
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus />
-              Add user
-            </Button>
+            {canWrite ? (
+              <>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/import">
+                    <Upload />
+                    Import
+                  </Link>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditing(null);
+                    setFormOpen(true);
+                  }}
+                >
+                  <Plus />
+                  Add user
+                </Button>
+              </>
+            ) : null}
           </>
         }
       />
@@ -240,9 +249,11 @@ export function UsersView() {
             title="No users match these filters"
             description="Adjust or clear the filters, or import your spreadsheet to get started."
             action={
-              <Button asChild variant="navy" className="mt-1">
-                <Link href="/import">Import users</Link>
-              </Button>
+              canWrite ? (
+                <Button asChild variant="navy" className="mt-1">
+                  <Link href="/import">Import users</Link>
+                </Button>
+              ) : undefined
             }
           />
         ) : (
@@ -348,27 +359,31 @@ export function UsersView() {
                               View profile
                             </Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setEditing(user);
-                              setFormOpen(true);
-                            }}
-                          >
-                            <Pencil />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => refreshOne(user)}>
-                            <RefreshCw />
-                            Refresh from LeetCode
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => setDeleting(user)}
-                          >
-                            <Trash2 />
-                            Delete
-                          </DropdownMenuItem>
+                          {canWrite ? (
+                            <>
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setEditing(user);
+                                  setFormOpen(true);
+                                }}
+                              >
+                                <Pencil />
+                                Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => refreshOne(user)}>
+                                <RefreshCw />
+                                Refresh from LeetCode
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => setDeleting(user)}
+                              >
+                                <Trash2 />
+                                Delete
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>

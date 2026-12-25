@@ -1,27 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
-  AlertCircle,
+  ArrowRight,
   Clock,
   Copy,
   Database,
   DownloadCloud,
   Loader2,
-  Pencil,
-  Plus,
   Save,
   ShieldCheck,
   Terminal,
-  Trash2,
   Upload,
   UserCog,
-  UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/shared/page-header";
 import { SyncButton } from "@/components/layout/sync-button";
+import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,7 +40,14 @@ import {
 } from "@/components/ui/table";
 import { COLLEGE_NAME } from "@/lib/constants";
 import { mutateJson, useApi } from "@/lib/hooks";
-import { formatDateTime, formatNumber, timeAgo } from "@/lib/utils";
+import {
+  canManageAdmins,
+  canManageSettings,
+  canRestoreBackup,
+  ROLE_META,
+  type AdminRole,
+} from "@/lib/roles";
+import { formatDateTime, formatNumber } from "@/lib/utils";
 
 interface SettingsResponse {
   settings: Record<string, string>;
@@ -80,22 +84,19 @@ interface SyncStatusResponse {
   }>;
 }
 
-interface AdminUser {
-  id: string;
-  name: string;
-  email: string;
-  createdAt: string;
-  lastActive: string | null;
-}
-
 export function SettingsView({
   admin,
 }: {
-  admin: { id: string; name: string; email: string };
+  admin: { id: string; name: string; email: string; role: AdminRole };
 }) {
   const { data, mutate } = useApi<SettingsResponse>("/api/settings");
   const { data: sync, mutate: refreshSync } =
     useApi<SyncStatusResponse>("/api/sync");
+
+  const isSuper = canManageSettings(admin.role);
+  const canRestore = canRestoreBackup(admin.role);
+  const canOpenAdmins = canManageAdmins(admin.role);
+  const roleMeta = ROLE_META[admin.role];
 
   const [hour, setHour] = useState("19");
   const [minute, setMinute] = useState("0");
@@ -164,7 +165,7 @@ export function SettingsView({
     <div className="animate-in-up">
       <PageHeader
         title="Settings"
-        description="Scheduler, data maintenance and administrator details."
+        description="Scheduler, data maintenance, and administrator access details."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -176,8 +177,10 @@ export function SettingsView({
               Daily sync schedule
             </CardTitle>
             <CardDescription>
-              GitHub Actions runs the sync once a day. Set the time you want in
-              IST and copy the generated cron expression into the workflow.
+              GitHub Actions runs the sync once a day.
+              {isSuper
+                ? " Set the time you want in IST and copy the generated cron expression into the workflow."
+                : " Only Super Administrators can modify application settings."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -189,6 +192,7 @@ export function SettingsView({
                   type="number"
                   min={0}
                   max={23}
+                  disabled={!isSuper}
                   value={hour}
                   onChange={(event) => setHour(event.target.value)}
                 />
@@ -200,6 +204,7 @@ export function SettingsView({
                   type="number"
                   min={0}
                   max={59}
+                  disabled={!isSuper}
                   value={minute}
                   onChange={(event) => setMinute(event.target.value)}
                 />
@@ -213,6 +218,7 @@ export function SettingsView({
                 type="number"
                 min={1}
                 max={365}
+                disabled={!isSuper}
                 value={inactiveDays}
                 onChange={(event) => setInactiveDays(event.target.value)}
               />
@@ -254,10 +260,16 @@ export function SettingsView({
               </p>
             </div>
 
-            <Button onClick={save} disabled={saving} className="w-full">
-              {saving ? <Loader2 className="animate-spin" /> : <Save />}
-              Save settings
-            </Button>
+            {isSuper ? (
+              <Button onClick={save} disabled={saving} className="w-full">
+                {saving ? <Loader2 className="animate-spin" /> : <Save />}
+                Save settings
+              </Button>
+            ) : (
+              <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-center text-xs text-muted-foreground">
+                Read-only view — Super Administrator role required to save changes.
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -406,419 +418,93 @@ export function SettingsView({
               </a>
             </Button>
 
-            <input
-              ref={restoreRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) restore(file);
-              }}
-            />
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => restoreRef.current?.click()}
-              disabled={restoring}
-            >
-              {restoring ? <Loader2 className="animate-spin" /> : <Upload />}
-              Restore from backup
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Restoring matches on register number: existing people are updated,
-              new ones are added. Nothing is ever deleted.
-            </p>
+            {canRestore ? (
+              <>
+                <input
+                  ref={restoreRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) restore(file);
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => restoreRef.current?.click()}
+                  disabled={restoring}
+                >
+                  {restoring ? <Loader2 className="animate-spin" /> : <Upload />}
+                  Restore from backup
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Restoring matches on register number: existing people are
+                  updated, new ones are added. Nothing is ever deleted.
+                </p>
+              </>
+            ) : (
+              <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-center text-xs text-muted-foreground">
+                Restoring backups requires Super Administrator privileges.
+              </p>
+            )}
           </CardContent>
         </Card>
 
-        {/* ── Administrator Management ────────────────────────── */}
+        {/* ── Account & RBAC summary ───────────────────────────── */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <UserCog className="size-4" />
-              Administrators
+              Access &amp; Administrators
             </CardTitle>
             <CardDescription>
-              Manage admin accounts that can sign in and manage this platform.
-              Students and staff never sign in.
+              Authentication is managed via Microsoft Entra ID (Microsoft 365)
+              with strict Role-Based Access Control.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-lg border border-border p-3">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                Signed in as
+            <div className="rounded-lg border border-border p-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    Signed in as
+                  </p>
+                  <p className="mt-1 font-semibold">{admin.name}</p>
+                  <p className="text-sm text-muted-foreground">{admin.email}</p>
+                </div>
+                <Badge variant={roleMeta.badgeVariant}>{roleMeta.label}</Badge>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {roleMeta.description}
               </p>
-              <p className="mt-1 font-semibold">{admin.name}</p>
-              <p className="text-sm text-muted-foreground">{admin.email}</p>
             </div>
-            <div className="rounded-lg border border-border p-3">
+
+            <div className="rounded-lg border border-border p-3.5">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
                 Institution
               </p>
               <p className="mt-1 text-sm font-medium">{COLLEGE_NAME}</p>
             </div>
 
-            <AdminManagement currentId={admin.id} currentEmail={admin.email} />
+            {canOpenAdmins ? (
+              <Button asChild variant="navy" className="w-full">
+                <Link href="/settings/administrators">
+                  <ShieldCheck className="size-4" />
+                  Manage administrators &amp; audit logs
+                  <ArrowRight className="ml-auto size-4" />
+                </Link>
+              </Button>
+            ) : (
+              <p className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-center text-xs text-muted-foreground">
+                Administrator management and audit logs are restricted to Super
+                Administrators.
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>
-    </div>
-  );
-}
-
-/* ─── Admin Management Sub-Component ────────────────────────────────────── */
-
-function AdminManagement({ currentId, currentEmail }: { currentId: string; currentEmail: string }) {
-  const { data, error, isLoading, mutate: refreshAdmins } =
-    useApi<{ admins: AdminUser[] }>("/api/admins", {
-      shouldRetryOnError: true,
-      errorRetryCount: 3,
-      errorRetryInterval: 2000,
-    });
-
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  // Edit states
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editEmail, setEditEmail] = useState("");
-  const [editPassword, setEditPassword] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  async function handleCreate() {
-    if (!name.trim() || !email.trim() || !password.trim()) {
-      toast.error("All fields are required.");
-      return;
-    }
-    setCreating(true);
-    try {
-      await mutateJson("/api/admins", "POST", { name, email, password });
-      toast.success(`Admin "${name}" created successfully.`);
-      setName("");
-      setEmail("");
-      setPassword("");
-      setShowForm(false);
-      await refreshAdmins();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to create admin.",
-      );
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleDelete(id: string, adminName: string) {
-    if (!confirm(`Are you sure you want to remove "${adminName}" as an admin?`)) {
-      return;
-    }
-    setDeletingId(id);
-    try {
-      await mutateJson("/api/admins", "DELETE", { id });
-      toast.success(`Admin "${adminName}" removed.`);
-      await refreshAdmins();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to delete admin.",
-      );
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  async function handleUpdate(id: string) {
-    if (!editName.trim() || !editEmail.trim()) {
-      toast.error("Name and email are required.");
-      return;
-    }
-    setSavingEdit(true);
-    try {
-      const payload: Record<string, string> = { id, name: editName, email: editEmail };
-      if (editPassword.trim()) {
-        payload.password = editPassword;
-      }
-      await mutateJson("/api/admins", "PATCH", payload);
-      toast.success("Administrator updated successfully.");
-      setEditingId(null);
-      await refreshAdmins();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to update admin.",
-      );
-    } finally {
-      setSavingEdit(false);
-    }
-  }
-
-  function startEditing(admin: AdminUser) {
-    setEditingId(admin.id);
-    setEditName(admin.name);
-    setEditEmail(admin.email);
-    setEditPassword("");
-  }
-
-  const admins = data?.admins ?? [];
-
-  return (
-    <div className="space-y-3">
-      {/* Admin list */}
-      <div className="max-h-64 overflow-y-auto scrollbar-thin rounded-lg border border-border">
-        <Table>
-          <TableHeader className="sticky top-0 bg-background z-10">
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead className="w-24 text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={3}
-                  className="py-6 text-center text-sm text-muted-foreground"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="size-4 animate-spin" />
-                    Loading admins…
-                  </span>
-                </TableCell>
-              </TableRow>
-            ) : error ? (
-              <TableRow>
-                <TableCell
-                  colSpan={3}
-                  className="py-6 text-center text-sm text-muted-foreground"
-                >
-                  <div className="flex flex-col items-center gap-2">
-                    <span className="flex items-center gap-1.5 text-destructive">
-                      <AlertCircle className="size-3.5" />
-                      Failed to load admins
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => refreshAdmins()}
-                    >
-                      Retry
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : admins.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={3}
-                  className="py-6 text-center text-sm text-muted-foreground"
-                >
-                  No administrators found. Add one below.
-                </TableCell>
-              </TableRow>
-            ) : (
-              admins.map((a) => (
-                <TableRow key={a.id}>
-                  {editingId === a.id ? (
-                    <TableCell colSpan={3} className="p-4 bg-secondary/20">
-                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Name</Label>
-                          <Input
-                            className="h-8 text-sm"
-                            value={editName}
-                            onChange={(e) => setEditName(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Email</Label>
-                          <Input
-                            className="h-8 text-sm"
-                            type="email"
-                            value={editEmail}
-                            onChange={(e) => setEditEmail(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-                          <Label className="text-xs">New Password</Label>
-                          <Input
-                            className="h-8 text-sm"
-                            type="password"
-                            placeholder="Leave blank to keep"
-                            value={editPassword}
-                            onChange={(e) => setEditPassword(e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <div className="mt-3 flex items-center justify-end gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setEditingId(null)}
-                          disabled={savingEdit}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => handleUpdate(a.id)}
-                          disabled={savingEdit}
-                        >
-                          {savingEdit ? (
-                            <Loader2 className="size-3.5 animate-spin mr-1.5" />
-                          ) : (
-                            <Save className="size-3.5 mr-1.5" />
-                          )}
-                          Save
-                        </Button>
-                      </div>
-                    </TableCell>
-                  ) : (
-                    <>
-                      <TableCell className="text-sm font-medium align-top py-3">
-                        {a.name}
-                        {a.id === currentId && (
-                          <Badge variant="navy" className="ml-2">
-                            You
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground align-top py-3">
-                        {a.email}
-                        <div className="mt-1 flex items-center gap-1.5">
-                          {a.lastActive && new Date(a.lastActive).getTime() > Date.now() - 5 * 60 * 1000 ? (
-                            <>
-                              <span className="relative flex size-2">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex size-2 rounded-full bg-emerald-500"></span>
-                              </span>
-                              <span className="text-[10px] uppercase font-medium tracking-wider text-emerald-600 dark:text-emerald-400">Online Now</span>
-                            </>
-                          ) : (
-                            <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
-                              {a.lastActive ? `Last seen: ${timeAgo(a.lastActive)}` : "Never active"}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right align-top py-2">
-                        <div className="flex justify-end items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => startEditing(a)}
-                            aria-label={`Edit ${a.name}`}
-                          >
-                            <Pencil className="size-3.5 text-muted-foreground" />
-                          </Button>
-                          {a.id !== currentId && (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => handleDelete(a.id, a.name)}
-                              disabled={deletingId === a.id}
-                              aria-label={`Remove ${a.name}`}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              {deletingId === a.id ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="size-3.5" />
-                              )}
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </>
-                  )}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Add new admin form */}
-      {showForm ? (
-        <div className="space-y-3 rounded-lg border border-border bg-secondary/30 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            <UserPlus className="size-4" />
-            Add new administrator
-          </p>
-          <div className="space-y-2">
-            <Label htmlFor="admin-name">Full name</Label>
-            <Input
-              id="admin-name"
-              placeholder="Dr. John Doe"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="admin-email">Email</Label>
-            <Input
-              id="admin-email"
-              type="email"
-              placeholder="john@vsbcetc.ac.in"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="admin-password">Password</Label>
-            <Input
-              id="admin-password"
-              type="password"
-              placeholder="Min. 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          <div className="flex gap-2">
-            <Button
-              onClick={handleCreate}
-              disabled={creating}
-              className="flex-1"
-            >
-              {creating ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Plus className="size-4" />
-              )}
-              Create admin
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowForm(false);
-                setName("");
-                setEmail("");
-                setPassword("");
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-            <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            The new admin will be able to sign in immediately and has full
-            access to the platform.
-          </p>
-        </div>
-      ) : (
-        <Button
-          variant="outline"
-          className="w-full"
-          onClick={() => setShowForm(true)}
-        >
-          <UserPlus className="size-4" />
-          Add new admin
-        </Button>
-      )}
     </div>
   );
 }

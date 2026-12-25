@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, Menu, UserCircle2 } from "lucide-react";
+import { Bell, LogOut, Menu, ShieldCheck, UserCircle2 } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,7 +15,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useApi } from "@/lib/hooks";
+import { canManageAdmins, canViewSettings, canWriteData, ROLE_META } from "@/lib/roles";
 import { initials } from "@/lib/utils";
+import type { CurrentAdminInfo } from "./admin-role-context";
 import { ALL_NAV_ITEMS } from "./nav-items";
 import { GlobalSearch } from "./global-search";
 import { SyncButton } from "./sync-button";
@@ -34,11 +37,12 @@ export function Topbar({
   onOpenSidebar,
   signOutAction,
 }: {
-  admin: { name: string; email: string };
+  admin: CurrentAdminInfo;
   onOpenSidebar: () => void;
   signOutAction: () => Promise<void>;
 }) {
   const title = usePageTitle();
+  const roleMeta = ROLE_META[admin.role];
   const { data: unread } = useApi<{ unread: number }>(
     "/api/notifications/count",
     { refreshInterval: 60_000 },
@@ -67,7 +71,13 @@ export function Topbar({
             <GlobalSearch />
           </div>
 
-          <SyncButton className="hidden sm:inline-flex" />
+          {canWriteData(admin.role) ? (
+            <SyncButton className="hidden sm:inline-flex" />
+          ) : (
+            <Badge variant="muted" className="hidden text-[10px] sm:inline-flex">
+              Read-only
+            </Badge>
+          )}
 
           <Button
             variant="ghost"
@@ -97,20 +107,35 @@ export function Topbar({
                 {initials(admin.name)}
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuLabel className="font-normal">
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel className="space-y-1.5 font-normal">
                 <span className="block text-sm font-semibold">{admin.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
                   {admin.email}
                 </span>
+                <Badge variant={roleMeta.badgeVariant} className="text-[10px]">
+                  {roleMeta.label}
+                </Badge>
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/settings">
-                  <UserCircle2 />
-                  Settings
-                </Link>
-              </DropdownMenuItem>
+              {canViewSettings(admin.role) || canManageAdmins(admin.role) ? (
+                <DropdownMenuSeparator />
+              ) : null}
+              {canViewSettings(admin.role) ? (
+                <DropdownMenuItem asChild>
+                  <Link href="/settings">
+                    <UserCircle2 />
+                    Settings
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
+              {canManageAdmins(admin.role) ? (
+                <DropdownMenuItem asChild>
+                  <Link href="/settings/administrators">
+                    <ShieldCheck />
+                    Administrators
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild variant="destructive">
                 <form action={signOutAction} className="w-full">

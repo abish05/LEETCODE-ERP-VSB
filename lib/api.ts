@@ -1,18 +1,31 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
-import { auth } from "@/auth";
+import { requireAuth, requireRole } from "@/lib/auth-guard";
 
-/** Every API route in this app is admin-only unless it says otherwise. */
+export { requireAuth, requireRole } from "@/lib/auth-guard";
+
+/** Backward-compatible alias that verifies a live, active authenticated admin. */
 export async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) {
-    return {
-      session: null,
-      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
-    };
-  }
-  return { session, response: null };
+  return requireAuth();
+}
+
+export function unauthorized(message = "Authentication required.") {
+  return NextResponse.json({ error: message }, { status: 401 });
+}
+
+export function forbidden(
+  message = "Forbidden: insufficient permissions for this action.",
+) {
+  return NextResponse.json({ error: message }, { status: 403 });
+}
+
+export async function requireWriter(resource?: string) {
+  return requireRole(["SUPER_ADMIN", "ADMIN"], { resource });
+}
+
+export async function requireSuperAdmin(resource?: string) {
+  return requireRole(["SUPER_ADMIN"], { resource });
 }
 
 export function ok<T>(data: T, init?: ResponseInit) {
@@ -66,7 +79,9 @@ export function handleError(error: unknown) {
 
   console.error("[api] Unhandled error:", error);
   const message =
-    error instanceof Error ? error.message : "Internal server error";
+    process.env.NODE_ENV === "development" && error instanceof Error
+      ? error.message
+      : "Internal server error";
   return NextResponse.json({ error: message }, { status: 500 });
 }
 

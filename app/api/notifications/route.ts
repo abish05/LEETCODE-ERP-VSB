@@ -1,7 +1,13 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { badRequest, handleError, ok, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  handleError,
+  ok,
+  requireAdmin,
+  requireWriter,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +60,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("PATCH /api/notifications");
   if (response) return response;
 
   try {
@@ -77,7 +83,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("DELETE /api/notifications");
   if (response) return response;
 
   try {

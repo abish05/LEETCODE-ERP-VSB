@@ -1,19 +1,27 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { auth } from "@/auth";
+import { getCurrentAdmin } from "@/lib/auth-guard";
+import { canViewSettings } from "@/lib/roles";
 import { SettingsView } from "./settings-view";
 
 export const metadata: Metadata = { title: "Settings" };
+export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const session = await auth();
+  const admin = await getCurrentAdmin();
+  if (!admin) redirect("/login");
+  if (!canViewSettings(admin.role)) {
+    redirect("/access-denied?reason=insufficient_role");
+  }
 
   return (
     <SettingsView
       admin={{
-        id: session?.user?.id ?? "",
-        name: session?.user?.name ?? "Administrator",
-        email: session?.user?.email ?? "",
+        id: admin.id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
       }}
     />
   );

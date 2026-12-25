@@ -1,7 +1,14 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { badRequest, handleError, ok, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  handleError,
+  ok,
+  requireSuperAdmin,
+  requireWriter,
+} from "@/lib/api";
+import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_SETTINGS, SETTING_KEYS } from "@/lib/constants";
 import { istToUtcCron } from "@/lib/utils";
@@ -9,7 +16,7 @@ import { istToUtcCron } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("GET /api/settings");
   if (response) return response;
 
   try {
@@ -42,7 +49,7 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { admin, response } = await requireSuperAdmin("PATCH /api/settings");
   if (response) return response;
 
   try {
@@ -73,6 +80,14 @@ export async function PATCH(request: NextRequest) {
         }),
       ),
     );
+
+    await recordAuditLog({
+      action: "SETTINGS_UPDATED",
+      actorId: admin.id,
+      actorEmail: admin.email,
+      actorRole: admin.role,
+      metadata: { keys: updates.map(([k]) => k) },
+    });
 
     return ok({ updated: updates.length });
   } catch (error) {

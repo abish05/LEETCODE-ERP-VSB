@@ -1,11 +1,19 @@
 import type { NextAuthConfig } from "next-auth";
 
+const SESSION_MAX_AGE = Math.max(
+  300,
+  Number(process.env.AUTH_SESSION_MAX_AGE) || 60 * 60 * 8, // 8 hours
+);
+
+export const SESSION_COOKIE_NAME =
+  process.env.NODE_ENV === "production"
+    ? "__Secure-authjs.session-token"
+    : "authjs.session-token";
+
 /**
- * Edge-safe half of the Auth.js configuration.
- *
- * `proxy.ts` runs on the Edge runtime, which cannot load Prisma or bcrypt.
- * Everything that needs Node lives in `auth.ts`; this file holds only the
- * routing rules, so both runtimes can share one source of truth.
+ * Shared cookie and page configuration for Auth.js v5.
+ * Note: `auth.ts` attaches the Prisma database adapter and Microsoft Entra ID
+ * provider; this file stays free of DB imports so it can be reused safely.
  */
 export const authConfig = {
   pages: {
@@ -13,50 +21,24 @@ export const authConfig = {
     error: "/login",
   },
   session: {
-    strategy: "jwt",
-    maxAge: 60 * 60 * 8, // 8-hour admin session
+    strategy: "database",
+    maxAge: SESSION_MAX_AGE,
+    updateAge: 60 * 15, // Slide expiry every 15 minutes of active use
+  },
+  useSecureCookies: process.env.NODE_ENV === "production",
+  cookies: {
+    sessionToken: {
+      name: SESSION_COOKIE_NAME,
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+      },
+    },
   },
   trustHost: true,
-  callbacks: {
-    authorized({ auth, request: { nextUrl } }) {
-      const isLoggedIn = Boolean(auth?.user);
-      const isOnLogin = nextUrl.pathname.startsWith("/login");
-
-      if (isOnLogin) {
-        // Already signed in? Skip the login screen.
-        if (isLoggedIn) {
-          return Response.redirect(new URL("/dashboard", nextUrl));
-        }
-        return true;
-      }
-
-      // API routes must answer in JSON. Redirecting an expired XHR to the HTML
-      // login page would surface as an unparseable-response error in the UI.
-      if (!isLoggedIn && nextUrl.pathname.startsWith("/api/")) {
-        return Response.json(
-          { error: "Your session has expired. Please sign in again." },
-          { status: 401 },
-        );
-      }
-
-      return isLoggedIn;
-    },
-    jwt({ token, user }) {
-      if (user) {
-        token.id = user.id as string;
-        token.email = user.email as string;
-        token.name = user.name as string;
-      }
-      return token;
-    },
-    session({ session, token }) {
-      if (session.user) {
-        session.user.id = (token.id as string) ?? token.sub ?? "";
-      }
-      return session;
-    },
-  },
-  providers: [], // Filled in by auth.ts (Node runtime only).
+  providers: [],
 } satisfies NextAuthConfig;
 
 export default authConfig;

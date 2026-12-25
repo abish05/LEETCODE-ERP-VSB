@@ -2,8 +2,17 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { timingSafeEqual } from "node:crypto";
 
-import { auth } from "@/auth";
-import { badRequest, handleError, ok, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  forbidden,
+  handleError,
+  ok,
+  requireAdmin,
+  unauthorized,
+} from "@/lib/api";
+import { getCurrentAdmin } from "@/lib/auth-guard";
+import { recordAuditLog } from "@/lib/audit";
+import { canWriteData } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { runSync } from "@/lib/sync";
 
@@ -30,26 +39,54 @@ function constantTimeEquals(a: string, b: string): boolean {
 }
 
 /**
- * This route is excluded from the auth middleware so GitHub Actions can reach
- * it, which means it must authorise every request itself: either a signed-in
- * admin session, or the shared CRON_SECRET as a bearer token.
+ * This route is excluded from the auth proxy so GitHub Actions can reach it,
+ * which means it must authorise every request itself: either the shared
+ * CRON_SECRET as a bearer token, or a signed-in active ADMIN / SUPER_ADMIN.
+ * VIEWER_ADMIN is strictly forbidden (403).
  */
-async function authorize(request: NextRequest): Promise<boolean> {
+async function authorize(
+  request: NextRequest,
+): Promise<{ ok: true; triggeredBy: "cron" | "manual" } | { ok: false; response: Response }> {
   const header = request.headers.get("authorization") ?? "";
   const secret = process.env.CRON_SECRET;
 
   if (secret && header.startsWith("Bearer ")) {
-    if (constantTimeEquals(header.slice(7).trim(), secret)) return true;
+    if (constantTimeEquals(header.slice(7).trim(), secret)) {
+      return { ok: true, triggeredBy: "cron" };
+    }
   }
 
-  const session = await auth();
-  return Boolean(session?.user);
+  const admin = await getCurrentAdmin();
+  if (!admin) {
+    return { ok: false, response: unauthorized("Authentication required.") };
+  }
+
+  if (!canWriteData(admin.role)) {
+    await recordAuditLog({
+      action: "ACCESS_DENIED_RBAC",
+      actorId: admin.id,
+      actorEmail: admin.email,
+      actorRole: admin.role,
+      metadata: {
+        requiredRoles: ["SUPER_ADMIN", "ADMIN"],
+        actualRole: admin.role,
+        resource: "POST /api/sync",
+      },
+    });
+    return {
+      ok: false,
+      response: forbidden("Forbidden: Viewer Admins cannot trigger data syncs."),
+    };
+  }
+
+  return { ok: true, triggeredBy: "manual" };
 }
 
 export async function POST(request: NextRequest) {
   try {
-    if (!(await authorize(request))) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    const authResult = await authorize(request);
+    if (!authResult.ok) {
+      return authResult.response;
     }
 
     let body: unknown = {};
@@ -67,7 +104,7 @@ export async function POST(request: NextRequest) {
     const { userIds, limit, startedBefore } = parsed.data;
 
     const summary = await runSync({
-      triggeredBy: "manual",
+      triggeredBy: authResult.triggeredBy,
       userIds,
       limit: userIds?.length ? undefined : (limit ?? DEFAULT_BATCH),
       startedBefore: startedBefore ? new Date(startedBefore) : undefined,

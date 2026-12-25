@@ -6,11 +6,13 @@ import {
   LayoutDashboard,
   Layers3,
   Settings,
+  ShieldCheck,
   Trophy,
   Upload,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { AdminRole } from "@/lib/roles";
 
 export interface NavItem {
   href: string;
@@ -18,6 +20,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Match nested routes (e.g. /users/[id]) as well as the exact path. */
   deep?: boolean;
+  /** Restrict nav visibility to these roles. Undefined = all authenticated roles. */
+  allowedRoles?: readonly AdminRole[];
 }
 
 export interface NavSection {
@@ -51,9 +55,25 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     heading: "Administration",
     items: [
-      { href: "/import", label: "Bulk Import", icon: Upload },
+      {
+        href: "/import",
+        label: "Bulk Import",
+        icon: Upload,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN"],
+      },
       { href: "/notifications", label: "Notifications", icon: Bell },
-      { href: "/settings", label: "Settings", icon: Settings },
+      {
+        href: "/settings",
+        label: "Settings",
+        icon: Settings,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN"],
+      },
+      {
+        href: "/settings/administrators",
+        label: "Administrators",
+        icon: ShieldCheck,
+        allowedRoles: ["SUPER_ADMIN"],
+      },
     ],
   },
 ];

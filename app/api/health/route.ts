@@ -14,11 +14,11 @@ export async function GET() {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    console.error("[health] Database check failed:", error);
     return NextResponse.json(
       {
         status: "error",
         database: "unreachable",
-        message: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 503 },
     );

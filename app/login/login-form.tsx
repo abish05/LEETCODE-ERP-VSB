@@ -1,97 +1,96 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { useActionState } from "react";
+import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
-import { authenticate, type LoginState } from "./actions";
+import { signInWithMicrosoft, type LoginState } from "./actions";
 
-export function LoginForm() {
+/** Official 4-square Microsoft mark. */
+function MicrosoftLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 21 21"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
+export function LoginForm({
+  callbackUrl = "/dashboard",
+  initialError,
+  configured = true,
+}: {
+  callbackUrl?: string;
+  initialError?: string | null;
+  configured?: boolean;
+}) {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(
-    authenticate,
+    signInWithMicrosoft,
     {},
   );
-  const [showPassword, setShowPassword] = useState(false);
+
+  const errorMessage = state.error ?? initialError ?? null;
 
   return (
     <form action={formAction} className="space-y-5">
-      <div className="space-y-2">
-        <Label htmlFor="email">Email address</Label>
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="username"
-          placeholder="Enter the e-mail"
-          required
-          autoFocus
-          disabled={pending}
-          aria-invalid={Boolean(state.error)}
-        />
-      </div>
+      <input type="hidden" name="callbackUrl" value={callbackUrl} />
 
-      <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
-        <div className="relative">
-          <Input
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            autoComplete="current-password"
-            placeholder="••••••••"
-            required
-            disabled={pending}
-            aria-invalid={Boolean(state.error)}
-            className="pr-10"
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((v) => !v)}
-            tabIndex={-1}
-            aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-0 top-0 grid h-9 w-10 place-items-center text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {showPassword ? (
-              <EyeOff className="size-4" />
-            ) : (
-              <Eye className="size-4" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {state.error ? (
-        <p
+      {!configured ? (
+        <div
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-destructive/25 bg-destructive/8 px-3 py-2.5 text-sm text-destructive"
+          className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-sm text-amber-800 dark:text-amber-200"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{state.error}</span>
-        </p>
+          <span>
+            Microsoft Entra ID credentials are not configured in this
+            environment. Set the required <code className="font-mono text-xs">AUTH_MICROSOFT_ENTRA_ID_*</code>{" "}
+            variables to enable sign-in.
+          </span>
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
       ) : null}
 
       <Button
         type="submit"
-        variant="navy"
         size="lg"
-        className="w-full"
-        disabled={pending}
+        disabled={pending || !configured}
+        className="h-12 w-full gap-3 rounded-lg border border-border bg-white text-[15px] font-semibold text-slate-900 shadow-sm transition-all hover:bg-slate-50 hover:shadow dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
       >
         {pending ? (
           <>
-            <Loader2 className="animate-spin" />
-            Signing in…
+            <Loader2 className="size-4 animate-spin text-[#0078D4]" />
+            <span>Redirecting to Microsoft…</span>
           </>
         ) : (
           <>
-            <LogIn />
-            Sign in
+            <MicrosoftLogo className="size-5 shrink-0" />
+            <span>Continue with Microsoft</span>
           </>
         )}
       </Button>
+
+      <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+        <span>Protected by Microsoft Entra ID &amp; Role-Based Access Control</span>
+      </div>
     </form>
   );
 }

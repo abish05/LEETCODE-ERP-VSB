@@ -39,17 +39,98 @@ enum NotificationType {
   SYSTEM
 }
 
-/// The single administrator account (seeded, no public sign-up).
-model Admin {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String   @default("Administrator")
-  passwordHash String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  lastActive   DateTime?
+enum AdminRole {
+  SUPER_ADMIN
+  ADMIN
+  VIEWER_ADMIN
+}
 
+enum AuditAction {
+  LOGIN_SUCCESS
+  LOGIN_DENIED_UNKNOWN
+  LOGIN_DENIED_INACTIVE
+  LOGIN_DENIED_WRONG_TENANT
+  LOGIN_DENIED_INVALID_CLAIMS
+  LOGOUT
+  IDENTITY_BOUND
+  ADMIN_CREATED
+  ADMIN_UPDATED
+  ADMIN_ROLE_CHANGED
+  ADMIN_ACTIVATED
+  ADMIN_DEACTIVATED
+  ADMIN_DELETED
+  ACCESS_DENIED_RBAC
+  SETTINGS_UPDATED
+}
+
+/// Authorized administrator account (Microsoft Entra ID; no public sign-up).
+/// Tracked students/staff live in the `User` table and never authenticate.
+model Admin {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String    @default("Administrator")
+  /// Legacy column retained nullable so existing records are preserved intact.
+  passwordHash  String?
+  /// Immutable Microsoft Entra ID object identifier (OID claim, GUID).
+  entraOid      String?
+  /// Immutable Microsoft Entra ID directory / tenant identifier (TID claim, GUID).
+  entraTenantId String?
+  role          AdminRole @default(VIEWER_ADMIN)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  lastActive    DateTime?
+
+  sessions     AdminSession[]
+  auditActors  AuditLog[]     @relation("AuditActor")
+  auditTargets AuditLog[]     @relation("AuditTarget")
+
+  @@unique([entraTenantId, entraOid])
+  @@index([role])
+  @@index([isActive])
   @@map("admins")
+}
+
+/// Server-side session store for Auth.js database sessions.
+/// `sessionTokenHash` stores the SHA-256 digest of the opaque cookie token so
+/// a read-only database compromise cannot hijack active sessions.
+model AdminSession {
+  id               String   @id @default(cuid())
+  sessionTokenHash String   @unique
+  adminId          String
+  admin            Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expires          DateTime
+  createdAt        DateTime @default(now())
+  ipAddress        String?
+  userAgent        String?
+
+  @@index([adminId])
+  @@index([expires])
+  @@map("admin_sessions")
+}
+
+/// Security & RBAC audit trail for sign-ins, denials, and admin changes.
+model AuditLog {
+  id            String      @id @default(cuid())
+  action        AuditAction
+  actorId       String?
+  actor         Admin?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail    String?
+  actorRole     AdminRole?
+  targetAdminId String?
+  targetAdmin   Admin?      @relation("AuditTarget", fields: [targetAdminId], references: [id], onDelete: SetNull)
+  targetEmail   String?
+  metadata      Json?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([actorId])
+  @@index([targetAdminId])
+  @@map("audit_logs")
 }
 
 /// One row per failed admin login. Read as a sliding window to lock out

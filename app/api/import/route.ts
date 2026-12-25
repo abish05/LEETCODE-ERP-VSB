@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 
-import { badRequest, handleError, ok, requireAdmin } from "@/lib/api";
+import { badRequest, handleError, ok, requireWriter } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { parseSpreadsheet, type RowIssue } from "@/lib/import";
 
@@ -13,7 +13,7 @@ const MAX_BYTES = 8 * 1024 * 1024; // 8 MB — comfortably over 5,000 rows.
 const ALLOWED_EXTENSIONS = [".xlsx", ".xls", ".csv"];
 
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("POST /api/import");
   if (response) return response;
 
   try {
@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
 
 /** Recent import history for the Import page. */
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("GET /api/import");
   if (response) return response;
 
   try {

@@ -1,7 +1,13 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { badRequest, handleError, ok, requireAdmin } from "@/lib/api";
+import {
+  badRequest,
+  handleError,
+  ok,
+  requireSuperAdmin,
+  requireWriter,
+} from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { isValidUsername, sanitizeUsername } from "@/lib/leetcode";
 import { normalizeDepartment } from "@/lib/utils";
@@ -18,7 +24,7 @@ const BACKUP_VERSION = 1;
  * serialise inside a serverless response.
  */
 export async function GET() {
-  const { response } = await requireAdmin();
+  const { response } = await requireWriter("GET /api/backup");
   if (response) return response;
 
   try {
@@ -86,7 +92,7 @@ const restoreSchema = z.object({
 
 /** Restores a backup by upserting on register number. Never deletes. */
 export async function POST(request: NextRequest) {
-  const { response } = await requireAdmin();
+  const { response } = await requireSuperAdmin("POST /api/backup");
   if (response) return response;
 
   try {
