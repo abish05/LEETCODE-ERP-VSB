@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
       return new Response(csv, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="leettrack-audit-logs-${dateStamp}.csv"`,
+          "Content-Disposition": `attachment; filename="control-unit-audit-logs-${dateStamp}.csv"`,
           "Cache-Control": "no-store",
         },
       });

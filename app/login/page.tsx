@@ -13,7 +13,7 @@ import { getCurrentStudent } from "@/lib/student-auth";
 
 import { LoginPortalView } from "./login-form";
 
-export const metadata: Metadata = { title: "Sign in · LeetTrack AI" };
+export const metadata: Metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {

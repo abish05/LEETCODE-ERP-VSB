@@ -1,7 +1,7 @@
 import { OFFICIAL_DEPARTMENT_CODES } from "./departments";
 
-export const APP_NAME = "LeetTrack AI";
-export const APP_TAGLINE = "Enterprise LeetCode Analytics Platform";
+export const APP_NAME = "CONTROL UNIT";
+export const APP_TAGLINE = "Enterprise Academic Control Platform";
 export const COLLEGE_NAME = "V.S.B. College of Engineering Technical Campus";
 export const COLLEGE_SHORT = "VSBCETC";
 export const COLLEGE_LOCATION = "Coimbatore – 642109";
@@ -36,16 +36,16 @@ export const DIFFICULTY_COLORS = {
 
 /** Brand palette, mirrored in `app/globals.css` as CSS custom properties. */
 export const CHART_COLORS = [
-  "#4f46e5",
+  "#2563eb",
+  "#0b1f3a",
+  "#1d4ed8",
+  "#16a34a",
+  "#0284c7",
+  "#dc2626",
+  "#d97706",
+  "#475569",
+  "#0f766e",
   "#6366f1",
-  "#3730a3",
-  "#00b8a3",
-  "#7c3aed",
-  "#ff375f",
-  "#0ea5e9",
-  "#84cc16",
-  "#f97316",
-  "#ec4899",
 ] as const;
 
 /** Days without a solve before a user is flagged inactive. */

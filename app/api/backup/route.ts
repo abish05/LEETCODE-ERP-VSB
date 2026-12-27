@@ -58,7 +58,7 @@ export async function GET() {
     return new Response(JSON.stringify(payload, null, 2), {
       headers: {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="leettrack-backup-${new Date()
+        "Content-Disposition": `attachment; filename="control-unit-backup-${new Date()
           .toISOString()
           .slice(0, 10)}.json"`,
       },
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
     const parsed = restoreSchema.safeParse(await request.json());
     if (!parsed.success) {
       return badRequest(
-        "This does not look like a LeetTrack backup file.",
+        "This does not look like a CONTROL UNIT backup file.",
         parsed.error.flatten(),
       );
     }

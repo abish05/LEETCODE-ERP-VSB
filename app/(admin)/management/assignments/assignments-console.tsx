@@ -388,7 +388,7 @@ export function AssignmentsConsole({
         description={
           department
             ? `Scoped to department ${department}. Manage class routing and review assignment history.`
-            : "Configure academic years, HODs, classes, staff reviewers, and monitor unassigned gaps for the 5-stage OD workflow."
+            : "Configure academic years, HODs, classes, staff reviewers, and monitor unassigned gaps for the 4-stage OD workflow."
         }
         actions={
           <Button asChild variant="outline">

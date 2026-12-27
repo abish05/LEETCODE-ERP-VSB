@@ -3,7 +3,12 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * Centralized helpers for Academic Years, Class Registry, HOD/Staff Assignments,
- * and server-side 5-stage OD routing resolution.
+ * and server-side 4-stage OD routing resolution:
+ *   Student -> Class Staff -> Department HOD -> Principal
+ *
+ * When a primary Class Staff or Department HOD reviewer is not yet assigned,
+ * an active SUPER_ADMIN serves as an authorized fallback approver so valid
+ * student applications are never permanently blocked.
  */
 
 export function normalizeSection(raw: string): string {
@@ -60,8 +65,11 @@ export type ODRoutingResolution =
       classLabel: string;
       department: string;
       academicYearLabel: string;
-      primaryStaff: { id: string; name: string; email: string };
-      hod: { id: string; name: string; email: string; isActing: boolean };
+      primaryStaff: { id: string; name: string; email: string } | null;
+      primaryStaffIsSuperAdminFallback: boolean;
+      hod: { id: string; name: string; email: string; isActing: boolean } | null;
+      hodIsSuperAdminFallback: boolean;
+      superAdminFallbackAvailable: boolean;
     }
   | {
       ok: false;
@@ -74,12 +82,53 @@ export type ODRoutingResolution =
     };
 
 /**
- * Resolves the trusted 5-stage OD approval chain strictly from canonical DB state:
- *   User.id -> active ClassMembership -> Class -> active PRIMARY_OD_REVIEWER
- *                                              -> active DepartmentHODAssignment (acting preferred)
- *
- * Never trusts client-supplied approver, department, or class IDs.
- * Never silently skips a missing approver stage.
+ * Pure helper evaluating whether an application can proceed using Super Admin fallback
+ * when a regular primary Class Staff or Department HOD assignment is missing.
+ */
+export function evaluateRoutingWithFallback(params: {
+  hasPrimaryStaff: boolean;
+  hasHod: boolean;
+  activeSuperAdminCount: number;
+  classLabel: string;
+  department: string;
+}):
+  | {
+      allowed: true;
+      primaryStaffIsSuperAdminFallback: boolean;
+      hodIsSuperAdminFallback: boolean;
+    }
+  | {
+      allowed: false;
+      code: "MISSING_PRIMARY_STAFF" | "MISSING_DEPARTMENT_HOD";
+      message: string;
+    } {
+  const hasFallback = params.activeSuperAdminCount > 0;
+  if (!params.hasPrimaryStaff && !hasFallback) {
+    return {
+      allowed: false,
+      code: "MISSING_PRIMARY_STAFF",
+      message: `No active primary OD staff reviewer is assigned to ${params.classLabel} and no Super Admin fallback is available. Please contact your administrator.`,
+    };
+  }
+  if (!params.hasHod && !hasFallback) {
+    return {
+      allowed: false,
+      code: "MISSING_DEPARTMENT_HOD",
+      message: `No active HOD is currently assigned to department ${params.department} and no Super Admin fallback is available. Please contact your administrator.`,
+    };
+  }
+  return {
+    allowed: true,
+    primaryStaffIsSuperAdminFallback: !params.hasPrimaryStaff,
+    hodIsSuperAdminFallback: !params.hasHod,
+  };
+}
+
+/**
+ * Resolves the trusted 4-stage OD approval chain strictly from canonical DB state:
+ *   User.id -> active ClassMembership -> Class -> active PRIMARY_OD_REVIEWER (or Super Admin fallback)
+ *                                              -> active DepartmentHODAssignment (or Super Admin fallback)
+ *                                              -> Principal (final stage)
  */
 export async function resolveStudentODRouting(
   userId: string,
@@ -122,27 +171,39 @@ export async function resolveStudentODRouting(
   const cls = membership.class;
   const primaryAssignment = cls.staffAssignments[0] ?? null;
 
-  // Prefer active Acting HOD when one is designated; otherwise active primary HOD.
-  const hodAssignment = await prisma.departmentHODAssignment.findFirst({
-    where: {
-      department: cls.department,
-      isActive: true,
-      admin: { isActive: true, role: "HOD" },
-    },
-    orderBy: [{ isActing: "desc" }, { effectiveFrom: "desc" }],
-    include: {
-      admin: { select: { id: true, name: true, email: true } },
-    },
+  const [hodAssignment, activeSuperAdminCount] = await Promise.all([
+    prisma.departmentHODAssignment.findFirst({
+      where: {
+        department: cls.department,
+        isActive: true,
+        admin: { isActive: true, role: "HOD" },
+      },
+      orderBy: [{ isActing: "desc" }, { effectiveFrom: "desc" }],
+      include: {
+        admin: { select: { id: true, name: true, email: true } },
+      },
+    }),
+    prisma.admin.count({
+      where: { role: "SUPER_ADMIN", isActive: true },
+    }),
+  ]);
+
+  const fallbackCheck = evaluateRoutingWithFallback({
+    hasPrimaryStaff: Boolean(primaryAssignment),
+    hasHod: Boolean(hodAssignment),
+    activeSuperAdminCount,
+    classLabel: cls.label,
+    department: cls.department,
   });
 
-  if (!primaryAssignment) {
+  if (!fallbackCheck.allowed) {
     return {
       ok: false,
-      code: "MISSING_PRIMARY_STAFF",
-      message: `No active primary OD staff reviewer is assigned to ${cls.label}. Please contact your administrator before submitting an OD request.`,
+      code: fallbackCheck.code,
+      message: fallbackCheck.message,
       classLabel: cls.label,
       department: cls.department,
-      primaryStaff: null,
+      primaryStaff: primaryAssignment?.admin ?? null,
       hod: hodAssignment
         ? {
             id: hodAssignment.admin.id,
@@ -154,30 +215,23 @@ export async function resolveStudentODRouting(
     };
   }
 
-  if (!hodAssignment) {
-    return {
-      ok: false,
-      code: "MISSING_DEPARTMENT_HOD",
-      message: `No active HOD is currently assigned to department ${cls.department}. Please contact your administrator before submitting an OD request.`,
-      classLabel: cls.label,
-      department: cls.department,
-      primaryStaff: primaryAssignment.admin,
-      hod: null,
-    };
-  }
-
   return {
     ok: true,
     classId: cls.id,
     classLabel: cls.label,
     department: cls.department,
     academicYearLabel: cls.academicYear.label,
-    primaryStaff: primaryAssignment.admin,
-    hod: {
-      id: hodAssignment.admin.id,
-      name: hodAssignment.admin.name,
-      email: hodAssignment.admin.email,
-      isActing: hodAssignment.isActing,
-    },
+    primaryStaff: primaryAssignment?.admin ?? null,
+    primaryStaffIsSuperAdminFallback: fallbackCheck.primaryStaffIsSuperAdminFallback,
+    hod: hodAssignment
+      ? {
+          id: hodAssignment.admin.id,
+          name: hodAssignment.admin.name,
+          email: hodAssignment.admin.email,
+          isActing: hodAssignment.isActing,
+        }
+      : null,
+    hodIsSuperAdminFallback: fallbackCheck.hodIsSuperAdminFallback,
+    superAdminFallbackAvailable: activeSuperAdminCount > 0,
   };
 }

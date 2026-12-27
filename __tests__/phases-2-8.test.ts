@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  evaluateRoutingWithFallback,
   formatClassLabel,
   isValidClassInput,
   normalizeSection,
@@ -30,6 +31,8 @@ import {
 import {
   canStudentWithdrawOD,
   canTransitionProject,
+  formatActingCapacityTag,
+  requiredCapacityForStatus,
   resolveODDecisionTransition,
   validateProjectDecision,
 } from "../lib/workflows";
@@ -149,8 +152,8 @@ describe("lib/workflows", () => {
     assert.equal(validateProjectDecision("SUBMITTED", "FACULTY_APPROVED", "").ok, true);
   });
 
-  it("enforces strict 5-stage sequential OD approvals with audited SUPER_ADMIN override", () => {
-    // Stage 2: only assigned STAFF (or SUPER_ADMIN override)
+  it("enforces strict 4-stage sequential OD approvals with Super Admin acting-capacity authority", () => {
+    // Stage 2: only assigned STAFF (or SUPER_ADMIN acting as Class Staff)
     for (const badRole of ["HOD", "PRINCIPAL", "ADMIN"] as const) {
       assert.equal(
         resolveODDecisionTransition({
@@ -175,10 +178,31 @@ describe("lib/workflows", () => {
         actorId: "sa-1",
         actorDepartment: null,
         requestDepartment: "CSE",
-        assignedStaffId: "staff-1",
+        assignedStaffId: null, // works even when primary staff is unassigned
         assignedHodId: "hod-cse",
+        actingRole: "STAFF",
       }),
-      { ok: true, nextStatus: "PENDING_HOD", stage: "STAFF" },
+      {
+        ok: true,
+        nextStatus: "PENDING_HOD",
+        stage: "STAFF",
+        actingRole: "STAFF",
+        isSuperAdminActing: true,
+      },
+    );
+    // SUPER_ADMIN cannot skip ahead by passing a mismatched actingRole
+    assert.equal(
+      resolveODDecisionTransition({
+        currentStatus: "PENDING_STAFF",
+        decision: "APPROVED",
+        actorRole: "SUPER_ADMIN",
+        actorId: "sa-1",
+        actorDepartment: null,
+        requestDepartment: "CSE",
+        assignedStaffId: "staff-1",
+        actingRole: "PRINCIPAL",
+      }).ok,
+      false,
     );
     assert.equal(
       resolveODDecisionTransition({
@@ -204,10 +228,16 @@ describe("lib/workflows", () => {
         assignedStaffId: "staff-1",
         assignedHodId: "hod-cse",
       }),
-      { ok: true, nextStatus: "PENDING_HOD", stage: "STAFF" },
+      {
+        ok: true,
+        nextStatus: "PENDING_HOD",
+        stage: "STAFF",
+        actingRole: "STAFF",
+        isSuperAdminActing: false,
+      },
     );
 
-    // Stage 3: only matching department & assigned HOD (or SUPER_ADMIN override)
+    // Stage 3: only matching department & assigned HOD (or SUPER_ADMIN acting as Department HOD)
     for (const badRole of ["STAFF", "PRINCIPAL", "ADMIN"] as const) {
       assert.equal(
         resolveODDecisionTransition({
@@ -230,11 +260,18 @@ describe("lib/workflows", () => {
         actorRole: "SUPER_ADMIN",
         actorId: "sa-1",
         actorDepartment: null,
-        requestDepartment: "CSE",
-        assignedStaffId: "staff-1",
-        assignedHodId: "hod-cse",
+        requestDepartment: "IT",
+        assignedStaffId: null,
+        assignedHodId: null,
+        actingRole: "HOD",
       }),
-      { ok: true, nextStatus: "PENDING_PRINCIPAL", stage: "HOD" },
+      {
+        ok: true,
+        nextStatus: "PENDING_PRINCIPAL",
+        stage: "HOD",
+        actingRole: "HOD",
+        isSuperAdminActing: true,
+      },
     );
     assert.equal(
       resolveODDecisionTransition({
@@ -273,10 +310,16 @@ describe("lib/workflows", () => {
         assignedStaffId: "staff-1",
         assignedHodId: "hod-cse",
       }),
-      { ok: true, nextStatus: "PENDING_PRINCIPAL", stage: "HOD" },
+      {
+        ok: true,
+        nextStatus: "PENDING_PRINCIPAL",
+        stage: "HOD",
+        actingRole: "HOD",
+        isSuperAdminActing: false,
+      },
     );
 
-    // Stage 4: only PRINCIPAL (or SUPER_ADMIN override) -> PENDING_SUPER_ADMIN
+    // Stage 4 (FINAL): only PRINCIPAL (or SUPER_ADMIN acting as Principal) -> APPROVED
     for (const badRole of ["STAFF", "HOD", "ADMIN"] as const) {
       assert.equal(
         resolveODDecisionTransition({
@@ -302,8 +345,15 @@ describe("lib/workflows", () => {
         requestDepartment: "CSE",
         assignedStaffId: "staff-1",
         assignedHodId: "hod-cse",
+        actingRole: "PRINCIPAL",
       }),
-      { ok: true, nextStatus: "PENDING_SUPER_ADMIN", stage: "PRINCIPAL" },
+      {
+        ok: true,
+        nextStatus: "APPROVED",
+        stage: "PRINCIPAL",
+        actingRole: "PRINCIPAL",
+        isSuperAdminActing: true,
+      },
     );
     assert.deepEqual(
       resolveODDecisionTransition({
@@ -316,46 +366,35 @@ describe("lib/workflows", () => {
         assignedStaffId: "staff-1",
         assignedHodId: "hod-cse",
       }),
-      { ok: true, nextStatus: "PENDING_SUPER_ADMIN", stage: "PRINCIPAL" },
+      {
+        ok: true,
+        nextStatus: "APPROVED",
+        stage: "PRINCIPAL",
+        actingRole: "PRINCIPAL",
+        isSuperAdminActing: false,
+      },
     );
 
-    // Stage 5: only SUPER_ADMIN -> APPROVED
-    for (const badRole of ["STAFF", "HOD", "ADMIN", "PRINCIPAL"] as const) {
-      assert.equal(
-        resolveODDecisionTransition({
-          currentStatus: "PENDING_SUPER_ADMIN",
-          decision: "APPROVED",
-          actorRole: badRole,
-          actorId: "actor-1",
-          actorDepartment: "CSE",
-          requestDepartment: "CSE",
-          assignedStaffId: "staff-1",
-          assignedHodId: "hod-cse",
-        }).ok,
-        false,
-      );
-    }
-    assert.deepEqual(
-      resolveODDecisionTransition({
-        currentStatus: "PENDING_SUPER_ADMIN",
-        decision: "APPROVED",
-        actorRole: "SUPER_ADMIN",
-        actorId: "sa-1",
-        actorDepartment: null,
-        requestDepartment: "CSE",
-        assignedStaffId: "staff-1",
-        assignedHodId: "hod-cse",
-      }),
-      { ok: true, nextStatus: "APPROVED", stage: "SUPER_ADMIN" },
-    );
+    // Legacy Stage 5 (PENDING_SUPER_ADMIN) is removed and rejected
+    const stage5Result = resolveODDecisionTransition({
+      currentStatus: "PENDING_SUPER_ADMIN",
+      decision: "APPROVED",
+      actorRole: "SUPER_ADMIN",
+      actorId: "sa-1",
+      actorDepartment: null,
+      requestDepartment: "CSE",
+      assignedStaffId: "staff-1",
+    });
+    assert.equal(stage5Result.ok, false);
+    if (!stage5Result.ok) assert.equal(stage5Result.status, 400);
 
-    // Reject requires comment (>= 5 chars)
+    // Reject & Changes Requested require comment (>= 5 chars)
     assert.equal(
       resolveODDecisionTransition({
-        currentStatus: "PENDING_SUPER_ADMIN",
+        currentStatus: "PENDING_PRINCIPAL",
         decision: "REJECTED",
-        actorRole: "SUPER_ADMIN",
-        actorId: "sa-1",
+        actorRole: "PRINCIPAL",
+        actorId: "principal-1",
         actorDepartment: null,
         requestDepartment: "CSE",
         assignedStaffId: "staff-1",
@@ -363,6 +402,68 @@ describe("lib/workflows", () => {
       }).ok,
       false,
     );
+    assert.equal(
+      resolveODDecisionTransition({
+        currentStatus: "PENDING_HOD",
+        decision: "CHANGES_REQUESTED",
+        actorRole: "SUPER_ADMIN",
+        actorId: "sa-1",
+        actorDepartment: null,
+        requestDepartment: "CSE",
+        assignedStaffId: "staff-1",
+        actingRole: "HOD",
+        comment: "Attach event brochure.",
+      }).ok,
+      true,
+    );
+
+    // Audit capacity helpers
+    assert.equal(requiredCapacityForStatus("PENDING_STAFF"), "STAFF");
+    assert.equal(requiredCapacityForStatus("PENDING_HOD"), "HOD");
+    assert.equal(requiredCapacityForStatus("PENDING_PRINCIPAL"), "PRINCIPAL");
+    assert.equal(requiredCapacityForStatus("PENDING_SUPER_ADMIN"), null);
+    assert.equal(formatActingCapacityTag("STAFF"), "[Acting as Class Staff]");
+    assert.equal(formatActingCapacityTag("HOD"), "[Acting as Department HOD]");
+    assert.equal(formatActingCapacityTag("PRINCIPAL"), "[Acting as Principal]");
+
+    // Fallback routing when primary Class Staff or HOD is missing
+    assert.deepEqual(
+      evaluateRoutingWithFallback({
+        hasPrimaryStaff: false,
+        hasHod: false,
+        activeSuperAdminCount: 1,
+        classLabel: "CSE / Year 4 / Section A",
+        department: "CSE",
+      }),
+      {
+        allowed: true,
+        primaryStaffIsSuperAdminFallback: true,
+        hodIsSuperAdminFallback: true,
+      },
+    );
+    assert.equal(
+      evaluateRoutingWithFallback({
+        hasPrimaryStaff: false,
+        hasHod: true,
+        activeSuperAdminCount: 0,
+        classLabel: "CSE / Year 4 / Section A",
+        department: "CSE",
+      }).allowed,
+      false,
+    );
+
+    // Faculty endpoint rejects student withdrawal
+    const withdrawCheck = resolveODDecisionTransition({
+      currentStatus: "PENDING_STAFF",
+      decision: "WITHDRAWN",
+      actorRole: "STAFF",
+      actorId: "staff-1",
+      actorDepartment: "CSE",
+      requestDepartment: "CSE",
+      assignedStaffId: "staff-1",
+    });
+    assert.equal(withdrawCheck.ok, false);
+    if (!withdrawCheck.ok) assert.equal(withdrawCheck.status, 403);
 
     // Withdrawal rules
     assert.equal(canStudentWithdrawOD("PENDING_STAFF"), true);

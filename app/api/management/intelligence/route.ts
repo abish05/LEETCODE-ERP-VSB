@@ -136,7 +136,7 @@ export async function GET(request: NextRequest) {
       return new Response(csv, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="leettrack-intelligence-${payload.scopeDepartment.toLowerCase()}.csv"`,
+          "Content-Disposition": `attachment; filename="control-unit-intelligence-${payload.scopeDepartment.toLowerCase()}.csv"`,
           "Cache-Control": "no-store",
         },
       });

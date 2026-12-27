@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useCurrentAdmin } from "@/components/layout/admin-role-context";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +43,59 @@ import {
 import { mutateJson, useApi } from "@/lib/hooks";
 
 type ODDecisionAction = "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
+type ODActingCapacity = "STAFF" | "HOD" | "PRINCIPAL";
+
+const CAPACITY_LABELS: Record<ODActingCapacity, string> = {
+  STAFF: "Class Staff",
+  HOD: "Department HOD",
+  PRINCIPAL: "Principal",
+};
+
+function requiredCapacityForStatus(status: string): ODActingCapacity | null {
+  if (status === "PENDING_STAFF") return "STAFF";
+  if (status === "PENDING_HOD") return "HOD";
+  if (status === "PENDING_PRINCIPAL") return "PRINCIPAL";
+  return null;
+}
+
+function formatApprovalTimeline(a: ODApprovalRecord): {
+  title: string;
+  body: string;
+  note: string | null;
+} {
+  const raw = a.comment ?? "";
+  const match = raw.match(/^\[Acting as (Class Staff|Department HOD|Principal)\]\s*(.*)$/);
+  const decisionText = a.decision.replaceAll("_", " ");
+  if (match) {
+    return {
+      title: a.stage,
+      body: `${decisionText} by ${a.actorEmail} — Acting as ${match[1]}`,
+      note: match[2] || null,
+    };
+  }
+  return {
+    title: a.stage,
+    body: `${decisionText} by ${a.actorEmail}`,
+    note: raw || null,
+  };
+}
+
+function formatOdTimestampIst(value: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).format(new Date(value)) + " IST"
+    );
+  } catch {
+    return "";
+  }
+}
 
 interface ODApprovalRecord {
   id: string;
@@ -92,7 +146,6 @@ function odStatusVariant(status: string): "success" | "destructive" | "warning" 
     case "PENDING_STAFF":
     case "PENDING_HOD":
     case "PENDING_PRINCIPAL":
-    case "PENDING_SUPER_ADMIN":
       return "navy";
     default:
       return "muted";
@@ -103,9 +156,25 @@ function isPendingStage(status: string): boolean {
   return (
     status === "PENDING_STAFF" ||
     status === "PENDING_HOD" ||
-    status === "PENDING_PRINCIPAL" ||
-    status === "PENDING_SUPER_ADMIN"
+    status === "PENDING_PRINCIPAL"
   );
+}
+
+function stageLabel(status: string): string {
+  switch (status) {
+    case "PENDING_STAFF":
+      return "Stage 2 · Class Staff";
+    case "PENDING_HOD":
+      return "Stage 3 · Department HOD";
+    case "PENDING_PRINCIPAL":
+      return "Stage 4 · Principal (Final)";
+    case "APPROVED":
+      return "Approved (Final)";
+    case "PENDING_SUPER_ADMIN":
+      return "Legacy Stage 5 (Closed)";
+    default:
+      return status.replaceAll("_", " ");
+  }
 }
 
 function formatDateRange(start: string, end: string): string {
@@ -119,8 +188,11 @@ function formatDateRange(start: string, end: string): string {
 }
 
 export default function FacultyODApprovalsPage() {
+  const admin = useCurrentAdmin();
+  const isSuperAdmin = admin.role === "SUPER_ADMIN";
   const [selected, setSelected] = useState<FacultyODRow | null>(null);
   const [decision, setDecision] = useState<ODDecisionAction>("APPROVED");
+  const [actingRole, setActingRole] = useState<ODActingCapacity>("STAFF");
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -131,8 +203,10 @@ export default function FacultyODApprovalsPage() {
   const requests = data?.requests ?? [];
 
   function openDecision(req: FacultyODRow, action: ODDecisionAction) {
+    const reqCap = requiredCapacityForStatus(req.status);
     setSelected(req);
     setDecision(action);
+    if (reqCap) setActingRole(reqCap);
     setComment("");
   }
 
@@ -154,9 +228,14 @@ export default function FacultyODApprovalsPage() {
       await mutateJson(`/api/faculty/od-approvals/${selected.id}/decision`, "POST", {
         decision,
         expectedVersion: selected.version,
+        ...(isSuperAdmin ? { actingRole } : {}),
         ...(trimmed ? { comment: trimmed } : {}),
       });
-      toast.success("OD approval decision recorded.");
+      toast.success(
+        isSuperAdmin
+          ? `OD decision recorded — Acting as ${CAPACITY_LABELS[actingRole]}.`
+          : "OD approval decision recorded.",
+      );
       setSelected(null);
       setComment("");
       await mutate();
@@ -171,7 +250,7 @@ export default function FacultyODApprovalsPage() {
     <div className="animate-in-up space-y-4">
       <PageHeader
         title="OD Approvals"
-        description="Strict 5-stage sequential OD workflow: Student → Class Staff → Dept HOD → Principal → Super Admin."
+        description="Strict 4-stage sequential OD workflow: Student → Class Staff → Department HOD → Principal (Final)."
       />
 
       <Card className="overflow-hidden">
@@ -228,29 +307,33 @@ export default function FacultyODApprovalsPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={odStatusVariant(r.status)}>
-                      {r.status.replaceAll("_", " ")}
+                      {stageLabel(r.status)}
                     </Badge>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       v{r.version}
-                      {r.assignedStaff ? ` · Mentor: ${r.assignedStaff.name}` : ""}
+                      {r.assignedStaff ? ` · Staff: ${r.assignedStaff.name}` : " · Super Admin fallback"}
                     </p>
                   </TableCell>
                   <TableCell>
                     {r.approvals.length === 0 ? (
-                      <span className="text-xs text-muted-foreground">Awaiting Stage 1</span>
+                      <span className="text-xs text-muted-foreground">Awaiting Stage 2</span>
                     ) : (
                       <div className="space-y-1">
-                        {r.approvals.map((a) => (
-                          <div key={a.id} className="text-[11px]">
-                            <span className="font-semibold">{a.stage}:</span>{" "}
-                            <span className="text-muted-foreground">
-                              {a.decision.replaceAll("_", " ")} by {a.actorEmail}
-                            </span>
-                            {a.comment ? (
-                              <p className="text-muted-foreground">&ldquo;{a.comment}&rdquo;</p>
-                            ) : null}
-                          </div>
-                        ))}
+                        {r.approvals.map((a) => {
+                          const entry = formatApprovalTimeline(a);
+                          return (
+                            <div key={a.id} className="text-[11px]">
+                              <span className="font-semibold">{entry.title}:</span>{" "}
+                              <span className="text-muted-foreground">
+                                {entry.body}
+                                {a.createdAt ? ` · ${formatOdTimestampIst(a.createdAt)}` : ""}
+                              </span>
+                              {entry.note ? (
+                                <p className="text-muted-foreground">&ldquo;{entry.note}&rdquo;</p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </TableCell>
@@ -299,11 +382,39 @@ export default function FacultyODApprovalsPage() {
             <DialogTitle>Record OD Decision</DialogTitle>
             <DialogDescription>
               {selected
-                ? `${selected.eventName} — ${selected.student.name} (${selected.status.replaceAll("_", " ")})`
+                ? `${selected.eventName} — ${selected.student.name} (${stageLabel(selected.status)})`
                 : ""}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitDecision} className="space-y-4">
+            {isSuperAdmin && selected ? (
+              <div className="space-y-1.5 rounded-lg border border-primary/25 bg-primary/5 p-3">
+                <Label htmlFor="od-acting-role">Acting Capacity (Sequential Stage Lock)</Label>
+                <Select
+                  value={actingRole}
+                  onValueChange={(v) => setActingRole(v as ODActingCapacity)}
+                >
+                  <SelectTrigger id="od-acting-role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["STAFF", "HOD", "PRINCIPAL"] as const).map((cap) => {
+                      const reqCap = requiredCapacityForStatus(selected.status);
+                      return (
+                        <SelectItem key={cap} value={cap} disabled={reqCap !== cap}>
+                          {CAPACITY_LABELS[cap]}
+                          {reqCap === cap ? " (Current Stage)" : " (Locked — Sequential)"}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Audit log records your Super Admin identity and acting capacity: &ldquo;Acting as{" "}
+                  {CAPACITY_LABELS[actingRole]}&rdquo;.
+                </p>
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <Label>Decision</Label>
               <Select value={decision} onValueChange={(v) => setDecision(v as ODDecisionAction)}>

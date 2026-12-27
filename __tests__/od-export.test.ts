@@ -224,6 +224,21 @@ describe("lib/od-export — Asia/Kolkata timezone, duration & status filtering",
     assert.equal(info.approvedBy, "System / Verified");
     assert.equal(info.approvalDate, "");
   });
+
+  it("formats SUPER_ADMIN final approval with explicit acting capacity label", () => {
+    const info = resolveFinalApproval([
+      {
+        stage: "PRINCIPAL",
+        decision: "APPROVED",
+        actorEmail: "super@example.invalid",
+        actorRole: "SUPER_ADMIN",
+        actorAdmin: { name: "Super One", email: "super@example.invalid" },
+        createdAt: "2026-12-27T08:00:00.000Z",
+      },
+    ]);
+    assert.equal(info.approvedBy, "Super One (SUPER_ADMIN — Acting as Principal)");
+    assert.equal(info.approvalDate, "2026-12-27 13:30 IST");
+  });
 });
 
 describe("lib/od-export — real Excel, CSV & PDF binary generation & formula-injection safety", () => {

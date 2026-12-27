@@ -19,15 +19,15 @@ export const metadata: Metadata = {
     default: `${APP_NAME} — ${APP_TAGLINE}`,
     template: `%s · ${APP_NAME}`,
   },
-  description: `${APP_TAGLINE} for ${COLLEGE_NAME}. Centralised LeetCode performance tracking for students and staff.`,
+  description: `${APP_TAGLINE} for ${COLLEGE_NAME}. Unified academic administration, coding performance monitoring, and OD approval control.`,
   applicationName: APP_NAME,
   robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#0f172a" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a1120" },
+    { media: "(prefers-color-scheme: light)", color: "#0b1f3a" },
+    { media: "(prefers-color-scheme: dark)", color: "#091322" },
   ],
   width: "device-width",
   initialScale: 1,

@@ -24,8 +24,12 @@ import {
 
 const prodConfig = getHostAllowlist({
   NODE_ENV: "production",
-  ALLOWED_ADMIN_HOSTS: "leetcodemonitor.vsbcetc.org",
+  ALLOWED_ADMIN_HOSTS: "controlunit.vsbcetc.org,leetcodemonitor.vsbcetc.org",
   ALLOWED_STUDENT_HOSTS: "students.vsbcetc.org",
+});
+
+const defaultProdConfig = getHostAllowlist({
+  NODE_ENV: "production",
 });
 
 const devConfig = getHostAllowlist({
@@ -35,6 +39,7 @@ const devConfig = getHostAllowlist({
 describe("Two-domain hostname allowlisting", () => {
   it("normalizes ports, case, and rejects malformed or spoofed hosts", () => {
     assert.equal(normalizeHost("Students.VSBCETC.org:443"), "students.vsbcetc.org");
+    assert.equal(normalizeHost("controlunit.vsbcetc.org:443"), "controlunit.vsbcetc.org");
     assert.equal(normalizeHost("leetcodemonitor.vsbcetc.org, evil.com"), "leetcodemonitor.vsbcetc.org");
     assert.equal(normalizeHost("evil.com/path"), "");
     assert.equal(normalizeHost("evil.com@good.com"), "");
@@ -42,10 +47,16 @@ describe("Two-domain hostname allowlisting", () => {
     assert.equal(normalizeHost(""), "");
   });
 
-  it("classifies production student and management hosts strictly", () => {
+  it("classifies production student and management hosts (including controlunit primary & transition host) strictly", () => {
     assert.deepEqual(classifyHost("students.vsbcetc.org", prodConfig), {
       portal: "student",
       hostname: "students.vsbcetc.org",
+      isLocalDev: false,
+      isPreviewHost: false,
+    });
+    assert.deepEqual(classifyHost("controlunit.vsbcetc.org", prodConfig), {
+      portal: "management",
+      hostname: "controlunit.vsbcetc.org",
       isLocalDev: false,
       isPreviewHost: false,
     });
@@ -55,6 +66,10 @@ describe("Two-domain hostname allowlisting", () => {
       isLocalDev: false,
       isPreviewHost: false,
     });
+    // Default fallback allowlist recognizes all three official domains without env override
+    assert.equal(classifyHost("controlunit.vsbcetc.org", defaultProdConfig).portal, "management");
+    assert.equal(classifyHost("leetcodemonitor.vsbcetc.org", defaultProdConfig).portal, "management");
+    assert.equal(classifyHost("students.vsbcetc.org", defaultProdConfig).portal, "student");
   });
 
   it("recognizes exact VERCEL_URL only when VERCEL_ENV === 'preview' (never wildcard, never production)", () => {

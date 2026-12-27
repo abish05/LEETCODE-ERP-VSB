@@ -23,7 +23,7 @@ function hasStudentCookie(request: NextRequest): boolean {
 /**
  * Next.js 16 Proxy — hostname-allowlisted optimistic gate for both portals:
  *  - Student portal: `students.vsbcetc.org`
- *  - Management / Faculty portal: `leetcodemonitor.vsbcetc.org`
+ *  - Management / Faculty portal: `controlunit.vsbcetc.org` (transition: `leetcodemonitor.vsbcetc.org`)
  *
  * Full session validity, `isActive`/`status`, role, department, and row-level
  * ownership checks are ALWAYS enforced authoritatively against PostgreSQL in
@@ -86,7 +86,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // ── Production Management Host Isolation (`leetcodemonitor.vsbcetc.org`) ─
+  // ── Production Management Host Isolation (`controlunit.vsbcetc.org`) ─────
   if (!allowsBothPortals && studentRoute) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
@@ -148,6 +148,6 @@ export const config = {
    *  - Next.js internals and static assets
    */
   matcher: [
-    "/((?!api/auth|api/sync|api/health|_next/static|_next/image|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
+    "/((?!api/auth|api/sync|api/health|_next/static|_next/image|_vercel/|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
   ],
 };

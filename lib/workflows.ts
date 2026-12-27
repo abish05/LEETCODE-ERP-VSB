@@ -1,8 +1,18 @@
 import type { AdminRole } from "@/lib/roles";
 
 /**
- * Validated state machines for Student Projects and Sequential OD Requests.
- * Pure module so unit tests verify every forbidden transition directly.
+ * Validated state machines for Student Projects and Sequential 4-Stage OD Requests.
+ * Pure module so unit tests verify every transition and authorization rule directly.
+ *
+ * OD Workflow (4 stages — NO Stage 5 Super Admin):
+ *   1. Student           -> submits (PENDING_STAFF)
+ *   2. Class Staff       -> approves/rejects (PENDING_HOD)
+ *   3. Department HOD    -> approves/rejects (PENDING_PRINCIPAL)
+ *   4. Principal (Final) -> approves/rejects (APPROVED)
+ *
+ * SUPER_ADMIN has cross-role institutional authority to act AT the current
+ * pending stage in the explicit capacity of Class Staff, Department HOD, or
+ * Principal — never skipping stages and never creating a separate Stage 5.
  */
 
 export type ProjectStatus =
@@ -62,7 +72,7 @@ export type ODStatus =
   | "PENDING_STAFF"
   | "PENDING_HOD"
   | "PENDING_PRINCIPAL"
-  | "PENDING_SUPER_ADMIN"
+  | "PENDING_SUPER_ADMIN" // Legacy DB enum value — no longer an active workflow stage
   | "CHANGES_REQUESTED"
   | "APPROVED"
   | "REJECTED"
@@ -70,19 +80,42 @@ export type ODStatus =
 
 export type ODDecision = "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "WITHDRAWN";
 
-export type ODApprovalStage = "STAFF" | "HOD" | "PRINCIPAL" | "SUPER_ADMIN";
+export type ODApprovalStage = "STAFF" | "HOD" | "PRINCIPAL";
+
+export type ODActingCapacity = "STAFF" | "HOD" | "PRINCIPAL";
 
 export const OD_STAGE_ROLES: Readonly<
-  Record<
-    "PENDING_STAFF" | "PENDING_HOD" | "PENDING_PRINCIPAL" | "PENDING_SUPER_ADMIN",
-    readonly AdminRole[]
-  >
+  Record<"PENDING_STAFF" | "PENDING_HOD" | "PENDING_PRINCIPAL", readonly AdminRole[]>
 > = {
   PENDING_STAFF: ["STAFF"],
   PENDING_HOD: ["HOD"],
   PENDING_PRINCIPAL: ["PRINCIPAL"],
-  PENDING_SUPER_ADMIN: ["SUPER_ADMIN"],
 };
+
+export const OD_CAPACITY_LABELS: Readonly<Record<ODActingCapacity, string>> = {
+  STAFF: "Class Staff",
+  HOD: "Department HOD",
+  PRINCIPAL: "Principal",
+};
+
+export function requiredCapacityForStatus(
+  status: ODStatus,
+): ODActingCapacity | null {
+  switch (status) {
+    case "PENDING_STAFF":
+      return "STAFF";
+    case "PENDING_HOD":
+      return "HOD";
+    case "PENDING_PRINCIPAL":
+      return "PRINCIPAL";
+    default:
+      return null;
+  }
+}
+
+export function formatActingCapacityTag(actingRole: ODActingCapacity): string {
+  return `[Acting as ${OD_CAPACITY_LABELS[actingRole]}]`;
+}
 
 export function resolveODDecisionTransition(params: {
   currentStatus: ODStatus;
@@ -93,9 +126,16 @@ export function resolveODDecisionTransition(params: {
   requestDepartment: string;
   assignedStaffId: string | null;
   assignedHodId?: string | null;
+  actingRole?: ODActingCapacity | null;
   comment?: string | null;
 }):
-  | { ok: true; nextStatus: ODStatus; stage: ODApprovalStage }
+  | {
+      ok: true;
+      nextStatus: ODStatus;
+      stage: ODApprovalStage;
+      actingRole: ODActingCapacity;
+      isSuperAdminActing: boolean;
+    }
   | { ok: false; status: 400 | 403; error: string } {
   const {
     currentStatus,
@@ -106,15 +146,24 @@ export function resolveODDecisionTransition(params: {
     requestDepartment,
     assignedStaffId,
     assignedHodId,
+    actingRole,
     comment,
   } = params;
 
-  // No stage skipping: only pending approval stages accept faculty/management decisions.
+  if (currentStatus === "PENDING_SUPER_ADMIN") {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Stage 5 (Super Admin) has been removed. The 4-stage OD workflow ends at Principal approval.",
+    };
+  }
+
+  // Strictly sequential: only pending Stage 2, 3, or 4 accept decisions.
   if (
     currentStatus !== "PENDING_STAFF" &&
     currentStatus !== "PENDING_HOD" &&
-    currentStatus !== "PENDING_PRINCIPAL" &&
-    currentStatus !== "PENDING_SUPER_ADMIN"
+    currentStatus !== "PENDING_PRINCIPAL"
   ) {
     return {
       ok: false,
@@ -142,11 +191,18 @@ export function resolveODDecisionTransition(params: {
     };
   }
 
-  // Strict 5-stage approval chain:
-  // STUDENT -> ASSIGNED CLASS STAFF -> DEPARTMENT HOD -> PRINCIPAL -> SUPER ADMIN
-  // Per approved institutional policy, SUPER_ADMIN has full override authority
-  // to act at any pending stage (still advancing sequentially with full audit history).
   const isSuperAdmin = actorRole === "SUPER_ADMIN";
+  const requiredCapacity = requiredCapacityForStatus(currentStatus)!;
+
+  // Enforce sequential stage integrity: even SUPER_ADMIN cannot act with a mismatched capacity
+  // to skip or jump ahead to a future stage.
+  if (isSuperAdmin && actingRole && actingRole !== requiredCapacity) {
+    return {
+      ok: false,
+      status: 400,
+      error: `This application is currently at the ${OD_CAPACITY_LABELS[requiredCapacity]} stage. Select "${OD_CAPACITY_LABELS[requiredCapacity]}" to act sequentially.`,
+    };
+  }
 
   if (currentStatus === "PENDING_STAFF") {
     if (!isSuperAdmin) {
@@ -171,7 +227,13 @@ export function resolveODDecisionTransition(params: {
         : decision === "CHANGES_REQUESTED"
           ? "CHANGES_REQUESTED"
           : "REJECTED";
-    return { ok: true, nextStatus, stage: "STAFF" };
+    return {
+      ok: true,
+      nextStatus,
+      stage: "STAFF",
+      actingRole: "STAFF",
+      isSuperAdminActing: isSuperAdmin,
+    };
   }
 
   if (currentStatus === "PENDING_HOD") {
@@ -207,32 +269,21 @@ export function resolveODDecisionTransition(params: {
         : decision === "CHANGES_REQUESTED"
           ? "CHANGES_REQUESTED"
           : "REJECTED";
-    return { ok: true, nextStatus, stage: "HOD" };
+    return {
+      ok: true,
+      nextStatus,
+      stage: "HOD",
+      actingRole: "HOD",
+      isSuperAdminActing: isSuperAdmin,
+    };
   }
 
-  if (currentStatus === "PENDING_PRINCIPAL") {
-    if (!isSuperAdmin && actorRole !== "PRINCIPAL") {
-      return {
-        ok: false,
-        status: 403,
-        error: "Stage 4 requires the PRINCIPAL approver.",
-      };
-    }
-    const nextStatus: ODStatus =
-      decision === "APPROVED"
-        ? "PENDING_SUPER_ADMIN"
-        : decision === "CHANGES_REQUESTED"
-          ? "CHANGES_REQUESTED"
-          : "REJECTED";
-    return { ok: true, nextStatus, stage: "PRINCIPAL" };
-  }
-
-  // PENDING_SUPER_ADMIN (Stage 5 — Final Approval)
-  if (actorRole !== "SUPER_ADMIN") {
+  // PENDING_PRINCIPAL (Stage 4 — Final Approval)
+  if (!isSuperAdmin && actorRole !== "PRINCIPAL") {
     return {
       ok: false,
       status: 403,
-      error: "Stage 5 (final approval) requires a SUPER_ADMIN approver.",
+      error: "Stage 4 (final approval) requires the Principal approver.",
     };
   }
   const nextStatus: ODStatus =
@@ -241,7 +292,13 @@ export function resolveODDecisionTransition(params: {
       : decision === "CHANGES_REQUESTED"
         ? "CHANGES_REQUESTED"
         : "REJECTED";
-  return { ok: true, nextStatus, stage: "SUPER_ADMIN" };
+  return {
+    ok: true,
+    nextStatus,
+    stage: "PRINCIPAL",
+    actingRole: "PRINCIPAL",
+    isSuperAdminActing: isSuperAdmin,
+  };
 }
 
 export function canStudentWithdrawOD(status: ODStatus): boolean {

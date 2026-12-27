@@ -149,7 +149,7 @@ export function mapUsersToExportRows(
 
 function sanitizeFileName(raw: string): string {
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  return cleaned || "leettrack-users";
+  return cleaned || "control-unit-users";
 }
 
 export function UsersExportDialog({
@@ -173,7 +173,7 @@ export function UsersExportDialog({
 }) {
   const [format, setFormat] = useState<UserExportFormat>("xlsx");
   const [scope, setScope] = useState<UserExportScope>("filtered");
-  const [fileName, setFileName] = useState("leettrack-users");
+  const [fileName, setFileName] = useState("control-unit-users");
   const [selectedKeys, setSelectedKeys] = useState<string[]>([...DEFAULT_USER_EXPORT_KEYS]);
   const [busy, setBusy] = useState(false);
 
@@ -334,7 +334,7 @@ export function UsersExportDialog({
               <Input
                 value={fileName}
                 onChange={(e) => setFileName(e.target.value)}
-                placeholder="leettrack-users"
+                placeholder="control-unit-users"
               />
               <p className="text-[11px] text-muted-foreground">
                 Saved as <code>{sanitizeFileName(fileName)}-YYYY-MM-DD.{format}</code>
