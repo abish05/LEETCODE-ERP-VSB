@@ -288,8 +288,8 @@ export function validateEntraClaims(
     "Administrator";
 
   // `xms_edov` is boolean when present in Entra v2.0 tokens.
-  // If explicitly false, treat email as unverified and disallow pre-provisioned binding.
-  const emailDomainVerified = profile.xms_edov !== false;
+  // Fail closed: require explicit `true` before allowing any email-based binding.
+  const emailDomainVerified = profile.xms_edov === true;
 
   return {
     ok: true,

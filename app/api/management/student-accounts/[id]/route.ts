@@ -74,7 +74,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       return ok({ id, status: "ACTIVE" });
     }
 
-    // REVOKE_IDENTITY — forces re-verification with a new activation code or email.
+    // REVOKE_IDENTITY — forces re-verification with a FRESH activation code.
     await prisma.$transaction([
       prisma.studentAccount.update({
         where: { id },
@@ -85,6 +85,10 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         },
       }),
       prisma.studentSession.deleteMany({ where: { studentAccountId: id } }),
+      prisma.studentActivationCode.updateMany({
+        where: { userId: account.userId, usedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
     ]);
 
     await recordAuditLog({

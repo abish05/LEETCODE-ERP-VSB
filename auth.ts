@@ -14,6 +14,12 @@ import {
 import { classifyHost } from "./lib/hosts";
 import { prisma } from "./lib/prisma";
 import { createStudentHandoff, PORTAL_INTENT_COOKIE } from "./lib/student-auth";
+import {
+  evaluateAutoEmailBind,
+  evaluateDirectoryCandidateConflicts,
+  hasEntraBindingMismatch,
+  isVerifiedEmailAutoBindEnabled,
+} from "./lib/student-binding-policy";
 
 const entraConfig = getEntraConfig();
 
@@ -119,7 +125,10 @@ async function handleStudentSignIn(claims: {
   });
 
   if (bound) {
-    if (bound.status !== "ACTIVE") {
+    if (
+      hasEntraBindingMismatch(bound, tid, oid) ||
+      bound.status !== "ACTIVE"
+    ) {
       await recordAuditLog({
         action: "LOGIN_DENIED_INACTIVE",
         targetEmail: bound.verifiedEmail ?? email,
@@ -160,93 +169,208 @@ async function handleStudentSignIn(claims: {
     return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
   }
 
-  // 2. First-time atomic bind ONLY if institutional `users.email` is pre-populated,
-  //    unique, verified (`xms_edov !== false`), and unbound.
-  if (email && emailDomainVerified) {
+  // 2. First-time automatic bind via `VERIFIED_EMAIL` is DISABLED by default
+  //    (feature-gated behind `ENABLE_STUDENT_VERIFIED_EMAIL_AUTO_BIND === "true"`).
+  //    When disabled or unresolved, students must use a fresh admin-issued activation code.
+  const autoBindEnabled = isVerifiedEmailAutoBindEnabled();
+  if (autoBindEnabled && email && emailDomainVerified) {
     const matchedUsers = await prisma.user.findMany({
       where: { email: { equals: email, mode: "insensitive" }, role: "STUDENT" },
       include: { studentAccount: true },
       take: 2,
     });
 
-    if (matchedUsers.length === 1) {
-      const targetUser = matchedUsers[0];
-      const existingAcc = targetUser.studentAccount;
+    const targetUser = matchedUsers.length === 1 ? matchedUsers[0] : null;
+    const existingAcc = targetUser?.studentAccount ?? null;
 
-      if (existingAcc?.entraOid && existingAcc.entraOid !== oid) {
+    const decision = evaluateAutoEmailBind({
+      autoBindEnabled,
+      email,
+      emailDomainVerified,
+      matchedUserCount: matchedUsers.length,
+      existingAccount: existingAcc
+        ? {
+            id: existingAcc.id,
+            userId: existingAcc.userId,
+            entraTenantId: existingAcc.entraTenantId,
+            entraOid: existingAcc.entraOid,
+            status: existingAcc.status,
+          }
+        : null,
+      tid,
+      oid,
+    });
+
+    if (!decision.allowed) {
+      if (decision.outcome === "deny_identity_mismatch") {
         await recordAuditLog({
           action: "LOGIN_DENIED_INVALID_CLAIMS",
           targetEmail: email,
           metadata: {
             portal: "student",
-            reason: "student_oid_mismatch_for_email",
-            userId: targetUser.id,
+            reason: "student_entra_binding_mismatch",
+            userId: targetUser?.id ?? null,
             tid,
             attemptedOid: oid,
           },
         });
         return "/access-denied?reason=identity_mismatch";
       }
-
-      if (existingAcc && existingAcc.status === "SUSPENDED") {
+      if (decision.outcome === "deny_inactive") {
         await recordAuditLog({
           action: "LOGIN_DENIED_INACTIVE",
           targetEmail: email,
           metadata: {
             portal: "student",
-            userId: targetUser.id,
-            status: "SUSPENDED",
+            userId: targetUser?.id ?? null,
+            status: existingAcc?.status ?? null,
           },
         });
         return "/unauthorized?reason=inactive";
       }
-
-      const now = new Date();
-      const account = existingAcc
-        ? await prisma.studentAccount.update({
-            where: { id: existingAcc.id },
-            data: {
-              entraTenantId: tid,
-              entraOid: oid,
-              verifiedEmail: email,
-              status: "ACTIVE",
-              activationMethod: "VERIFIED_EMAIL",
-              activatedAt: existingAcc.activatedAt ?? now,
-              lastLoginAt: now,
-              lastActive: now,
-            },
-          })
-        : await prisma.studentAccount.create({
-            data: {
-              userId: targetUser.id,
-              entraTenantId: tid,
-              entraOid: oid,
-              verifiedEmail: email,
-              status: "ACTIVE",
-              activationMethod: "VERIFIED_EMAIL",
-              activatedAt: now,
-              lastLoginAt: now,
-              lastActive: now,
-            },
-          });
-
-      await recordAuditLog({
-        action: "STUDENT_IDENTITY_BOUND",
-        targetEmail: email,
-        metadata: {
-          userId: targetUser.id,
-          studentAccountId: account.id,
-          method: "VERIFIED_EMAIL",
-          tid,
-          oid,
+      // Fall through to PENDING_ACTIVATION (e.g., PENDING_REVERIFICATION, ambiguous/unmatched).
+    } else if (targetUser) {
+      // Check staged DirectoryMatchCandidate conflicts & duplicate Entra identities.
+      const candidates = await prisma.directoryMatchCandidate.findMany({
+        where: {
+          OR: [
+            { entraTenantId: tid, entraOid: oid },
+            { suggestedUserId: targetUser.id },
+            { mail: { equals: email, mode: "insensitive" } },
+            { upn: { equals: email, mode: "insensitive" } },
+          ],
+        },
+        select: {
+          entraTenantId: true,
+          entraOid: true,
+          upn: true,
+          mail: true,
+          accountEnabled: true,
+          matchStatus: true,
+          suggestedUserId: true,
+          suggestedAdminId: true,
+          resolution: true,
         },
       });
 
-      const ticket = await createStudentHandoff({
-        kind: "SESSION",
-        studentAccountId: account.id,
+      const conflictCheck = evaluateDirectoryCandidateConflicts({
+        mode: "auto_email",
+        tid,
+        oid,
+        targetUserId: targetUser.id,
+        email,
+        candidates,
       });
-      return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
+
+      if (conflictCheck.blocked) {
+        await recordAuditLog({
+          action: "LOGIN_DENIED_INVALID_CLAIMS",
+          targetEmail: email,
+          metadata: {
+            portal: "student",
+            reason: conflictCheck.reason,
+            userId: targetUser.id,
+            tid,
+            attemptedOid: oid,
+          },
+        });
+        // Fail closed to activation-code flow (never auto-bind a conflicted/duplicate identity).
+      } else {
+        const now = new Date();
+        let boundAccountId: string | null = null;
+
+        try {
+          if (existingAcc) {
+            const updated = await prisma.studentAccount.updateMany({
+              where: {
+                id: existingAcc.id,
+                entraOid: null,
+                status: "PENDING_ACTIVATION",
+                OR: [{ entraTenantId: null }, { entraTenantId: tid }],
+              },
+              data: {
+                entraTenantId: tid,
+                entraOid: oid,
+                verifiedEmail: email,
+                status: "ACTIVE",
+                activationMethod: "VERIFIED_EMAIL",
+                activatedAt: existingAcc.activatedAt ?? now,
+                lastLoginAt: now,
+                lastActive: now,
+              },
+            });
+            if (updated.count !== 1) {
+              await recordAuditLog({
+                action: "LOGIN_DENIED_INVALID_CLAIMS",
+                targetEmail: email,
+                metadata: {
+                  portal: "student",
+                  reason: "student_bind_race_or_state_changed",
+                  userId: targetUser.id,
+                  tid,
+                  attemptedOid: oid,
+                },
+              });
+              return "/access-denied?reason=identity_mismatch";
+            }
+            boundAccountId = existingAcc.id;
+          } else {
+            const created = await prisma.studentAccount.create({
+              data: {
+                userId: targetUser.id,
+                entraTenantId: tid,
+                entraOid: oid,
+                verifiedEmail: email,
+                status: "ACTIVE",
+                activationMethod: "VERIFIED_EMAIL",
+                activatedAt: now,
+                lastLoginAt: now,
+                lastActive: now,
+              },
+            });
+            boundAccountId = created.id;
+          }
+        } catch (err) {
+          if (
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002"
+          ) {
+            await recordAuditLog({
+              action: "LOGIN_DENIED_INVALID_CLAIMS",
+              targetEmail: email,
+              metadata: {
+                portal: "student",
+                reason: "student_bind_unique_conflict",
+                userId: targetUser.id,
+                tid,
+                attemptedOid: oid,
+              },
+            });
+            return "/access-denied?reason=identity_mismatch";
+          }
+          throw err;
+        }
+
+        await recordAuditLog({
+          action: "STUDENT_IDENTITY_BOUND",
+          targetEmail: email,
+          metadata: {
+            userId: targetUser.id,
+            studentAccountId: boundAccountId,
+            method: "VERIFIED_EMAIL",
+            tid,
+            oid,
+          },
+        });
+
+        const ticket = await createStudentHandoff({
+          kind: "SESSION",
+          studentAccountId: boundAccountId,
+        });
+        return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
+      }
     }
   }
 

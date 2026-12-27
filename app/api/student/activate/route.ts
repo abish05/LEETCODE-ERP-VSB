@@ -10,6 +10,10 @@ import {
   getPendingStudent,
   setStudentSessionCookie,
 } from "@/lib/student-auth";
+import {
+  evaluateDirectoryCandidateConflicts,
+  hasEntraBindingMismatch,
+} from "@/lib/student-binding-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +86,10 @@ export async function POST(request: NextRequest) {
         return { ok: false as const, reason: "invalid_or_expired_code" };
       }
 
+      if (codeRecord.user.role !== "STUDENT") {
+        return { ok: false as const, reason: "invalid_or_expired_code" };
+      }
+
       // Ensure this Entra (tid, oid) isn't already linked to another student.
       const oidInUse = await tx.studentAccount.findUnique({
         where: {
@@ -96,8 +104,55 @@ export async function POST(request: NextRequest) {
       }
 
       const existingAcc = codeRecord.user.studentAccount;
-      if (existingAcc?.entraOid && existingAcc.entraOid !== pending.oid) {
+      if (existingAcc && hasEntraBindingMismatch(existingAcc, pending.tid, pending.oid)) {
         return { ok: false as const, reason: "user_already_linked" };
+      }
+      if (existingAcc?.status === "SUSPENDED") {
+        return { ok: false as const, reason: "account_suspended" };
+      }
+
+      // Check staged DirectoryMatchCandidate conflicts & duplicate Entra identities.
+      const lookupEmails = Array.from(
+        new Set(
+          [pending.email, codeRecord.user.email]
+            .map((v) => v?.trim().toLowerCase())
+            .filter((v): v is string => Boolean(v)),
+        ),
+      );
+      const candidates = await tx.directoryMatchCandidate.findMany({
+        where: {
+          OR: [
+            { entraTenantId: pending.tid, entraOid: pending.oid },
+            { suggestedUserId: codeRecord.userId },
+            ...lookupEmails.flatMap((em) => [
+              { mail: { equals: em, mode: "insensitive" as const } },
+              { upn: { equals: em, mode: "insensitive" as const } },
+            ]),
+          ],
+        },
+        select: {
+          entraTenantId: true,
+          entraOid: true,
+          upn: true,
+          mail: true,
+          accountEnabled: true,
+          matchStatus: true,
+          suggestedUserId: true,
+          suggestedAdminId: true,
+          resolution: true,
+        },
+      });
+
+      const conflictCheck = evaluateDirectoryCandidateConflicts({
+        mode: "activation_code",
+        tid: pending.tid,
+        oid: pending.oid,
+        targetUserId: codeRecord.userId,
+        email: pending.email ?? codeRecord.user.email,
+        candidates,
+      });
+      if (conflictCheck.blocked) {
+        return { ok: false as const, reason: conflictCheck.reason };
       }
 
       const now = new Date();
@@ -111,33 +166,46 @@ export async function POST(request: NextRequest) {
         return { ok: false as const, reason: "invalid_or_expired_code" };
       }
 
-      const account = existingAcc
-        ? await tx.studentAccount.update({
-            where: { id: existingAcc.id },
-            data: {
-              entraTenantId: pending.tid,
-              entraOid: pending.oid,
-              verifiedEmail: pending.email ?? existingAcc.verifiedEmail,
-              status: "ACTIVE",
-              activationMethod: "ACTIVATION_CODE",
-              activatedAt: existingAcc.activatedAt ?? now,
-              lastLoginAt: now,
-              lastActive: now,
-            },
-          })
-        : await tx.studentAccount.create({
-            data: {
-              userId: codeRecord.userId,
-              entraTenantId: pending.tid,
-              entraOid: pending.oid,
-              verifiedEmail: pending.email,
-              status: "ACTIVE",
-              activationMethod: "ACTIVATION_CODE",
-              activatedAt: now,
-              lastLoginAt: now,
-              lastActive: now,
-            },
-          });
+      let boundAccountId: string;
+      if (existingAcc) {
+        const updated = await tx.studentAccount.updateMany({
+          where: {
+            id: existingAcc.id,
+            entraOid: null,
+            status: { in: ["PENDING_ACTIVATION", "PENDING_REVERIFICATION"] },
+            OR: [{ entraTenantId: null }, { entraTenantId: pending.tid }],
+          },
+          data: {
+            entraTenantId: pending.tid,
+            entraOid: pending.oid,
+            verifiedEmail: pending.email ?? existingAcc.verifiedEmail,
+            status: "ACTIVE",
+            activationMethod: "ACTIVATION_CODE",
+            activatedAt: existingAcc.activatedAt ?? now,
+            lastLoginAt: now,
+            lastActive: now,
+          },
+        });
+        if (updated.count !== 1) {
+          throw new Error("CONCURRENT_BIND_CONFLICT");
+        }
+        boundAccountId = existingAcc.id;
+      } else {
+        const created = await tx.studentAccount.create({
+          data: {
+            userId: codeRecord.userId,
+            entraTenantId: pending.tid,
+            entraOid: pending.oid,
+            verifiedEmail: pending.email,
+            status: "ACTIVE",
+            activationMethod: "ACTIVATION_CODE",
+            activatedAt: now,
+            lastLoginAt: now,
+            lastActive: now,
+          },
+        });
+        boundAccountId = created.id;
+      }
 
       // Optionally revoke any other unused codes for this user.
       await tx.studentActivationCode.updateMany({
@@ -147,7 +215,7 @@ export async function POST(request: NextRequest) {
 
       return {
         ok: true as const,
-        accountId: account.id,
+        accountId: boundAccountId,
         userId: codeRecord.userId,
         registerNo: codeRecord.user.registerNo,
       };
@@ -166,7 +234,16 @@ export async function POST(request: NextRequest) {
           ? "This Microsoft account is already linked to another student record."
           : outcome.reason === "user_already_linked"
             ? "This student record is already linked to another Microsoft account."
-            : "Invalid, expired, or already-used activation code.";
+            : outcome.reason === "account_suspended"
+              ? "This student account is suspended. Contact your administrator."
+              : outcome.reason === "directory_account_disabled"
+                ? "This Microsoft 365 account is marked disabled in directory sync."
+                : outcome.reason === "directory_candidate_rejected" ||
+                    outcome.reason === "directory_oid_linked_to_other_record" ||
+                    outcome.reason === "directory_conflict_unresolved" ||
+                    outcome.reason === "duplicate_entra_identity"
+                  ? "This identity has an unresolved directory conflict and requires administrator review before activation."
+                  : "Invalid, expired, or already-used activation code.";
       return NextResponse.json({ error: msg }, { status: 403 });
     }
 
@@ -193,6 +270,12 @@ export async function POST(request: NextRequest) {
     setStudentSessionCookie(response, token, expires);
     return response;
   } catch (error) {
+    if (error instanceof Error && error.message === "CONCURRENT_BIND_CONFLICT") {
+      return NextResponse.json(
+        { error: "This student record was modified concurrently. Please try again or contact your administrator." },
+        { status: 409 },
+      );
+    }
     return handleError(error);
   }
 }
