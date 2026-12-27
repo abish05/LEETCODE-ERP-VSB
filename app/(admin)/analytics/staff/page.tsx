@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { getCurrentAdmin } from "@/lib/auth-guard";
-import { hasRole } from "@/lib/roles";
+import { canWriteData, hasRole } from "@/lib/roles";
 import { StaffAnalyticsView } from "./staff-view";
 
 export const metadata: Metadata = { title: "Staff Analytics" };
@@ -15,5 +15,5 @@ export default async function StaffAnalyticsPage() {
     redirect("/access-denied?reason=insufficient_role");
   }
 
-  return <StaffAnalyticsView />;
+  return <StaffAnalyticsView canEdit={canWriteData(admin.role)} />;
 }
