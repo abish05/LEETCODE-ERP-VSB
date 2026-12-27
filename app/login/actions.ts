@@ -30,13 +30,14 @@ export async function signInWithMicrosoft(
     return { error: "Unrecognized portal domain." };
   }
 
+  const isSharedPortalHost = hostInfo.isLocalDev || hostInfo.isPreviewHost;
   const requestedPortal =
     String(formData.get("portal") ?? "") === "student" ? "student" : "management";
-  const effectivePortal = hostInfo.isLocalDev ? requestedPortal : hostInfo.portal;
+  const effectivePortal = isSharedPortalHost ? requestedPortal : hostInfo.portal;
 
-  // Store dev-only portal hint so localhost can test both portals.
-  // On production hosts, `auth.ts` strictly enforces the allowlisted hostname.
-  if (hostInfo.isLocalDev) {
+  // Store portal hint only on localhost dev or the exact Vercel Preview hostname.
+  // On Production custom hosts, `auth.ts` strictly enforces the allowlisted hostname.
+  if (isSharedPortalHost) {
     const store = await cookies();
     if (effectivePortal === "student") {
       store.set(PORTAL_INTENT_COOKIE, "student", {

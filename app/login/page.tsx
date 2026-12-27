@@ -53,9 +53,10 @@ export default async function LoginPage({
   const h = await headers();
   const hostInfo = classifyHost(h.get("host") || h.get("x-forwarded-host"));
 
+  const isSharedPortalHost = hostInfo.isLocalDev || hostInfo.isPreviewHost;
   const isStudentPortal =
     hostInfo.portal === "student" ||
-    (hostInfo.isLocalDev && isStudentPath(params.callbackUrl ?? ""));
+    (isSharedPortalHost && isStudentPath(params.callbackUrl ?? ""));
 
   const portal: "student" | "management" = isStudentPortal ? "student" : "management";
   const callbackUrl = sanitizePortalCallbackUrl(params.callbackUrl, portal);
@@ -170,7 +171,7 @@ export default async function LoginPage({
           <LoginForm
             callbackUrl={callbackUrl}
             portal={portal}
-            showPortalToggle={hostInfo.isLocalDev}
+            showPortalToggle={isSharedPortalHost}
             initialError={initialError}
             configured={entraConfig.configured}
           />
