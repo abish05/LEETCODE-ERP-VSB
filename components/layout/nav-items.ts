@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  FileSpreadsheet,
   GraduationCap,
   LayoutDashboard,
   Layers3,
@@ -45,6 +46,12 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/reports/daily", label: "Daily Report", icon: CalendarDays },
       { href: "/reports/leaderboard", label: "Leaderboard", icon: Trophy },
       { href: "/reports/split", label: "Split Report", icon: Layers3 },
+      {
+        href: "/reports/od",
+        label: "OD Reports & Export",
+        icon: FileSpreadsheet,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
     ],
   },
   {
