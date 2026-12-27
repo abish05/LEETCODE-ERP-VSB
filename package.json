@@ -20,7 +20,9 @@
     "db:seed": "tsx scripts/seed.ts",
     "bootstrap:admin": "tsx scripts/bootstrap-super-admin.ts",
     "test": "tsx --test __tests__/*.test.ts",
-    "sync": "tsx scripts/sync-leetcode.ts"
+    "sync": "tsx scripts/sync-leetcode.ts",
+    "sync:github": "tsx scripts/sync-github.ts",
+    "check:deployments": "tsx scripts/check-deployments.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.2.1",
