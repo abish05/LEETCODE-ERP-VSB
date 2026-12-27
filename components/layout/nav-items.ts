@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Bell,
   Building2,
   CalendarDays,
@@ -35,6 +36,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/users", label: "Users", icon: Users, deep: true },
+      { href: "/faculty/dashboard", label: "Faculty Portal", icon: GraduationCap, deep: true },
     ],
   },
   {
@@ -48,6 +50,12 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     heading: "Analytics",
     items: [
+      {
+        href: "/management/intelligence",
+        label: "Intelligence",
+        icon: BarChart3,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
       {
         href: "/analytics",
         label: "Departments",
@@ -73,6 +81,24 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { href: "/notifications", label: "Notifications", icon: Bell },
       {
+        href: "/management/student-access",
+        label: "Student Access",
+        icon: ShieldCheck,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN"],
+      },
+      {
+        href: "/management/assignments",
+        label: "Dept & Faculty Assignments",
+        icon: Building2,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
+      {
+        href: "/management/campus",
+        label: "Campus & Career",
+        icon: GraduationCap,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
+      {
         href: "/settings",
         label: "Settings",
         icon: Settings,
@@ -81,6 +107,12 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: "/settings/administrators",
         label: "Administrators",
+        icon: ShieldCheck,
+        allowedRoles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/settings/permissions",
+        label: "Roles & Permissions",
         icon: ShieldCheck,
         allowedRoles: ["SUPER_ADMIN"],
       },

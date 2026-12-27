@@ -10,12 +10,25 @@ import {
   CheckCircle2,
   ExternalLink,
   Flame,
+  FolderGit2,
+  Github,
   Hash,
+  Linkedin,
+  Mail,
   Medal,
+  Plane,
   Target,
   TrendingUp,
   Trophy,
 } from "lucide-react";
+
+import {
+  ExtrasTabContent,
+  ODTabContent,
+  ProfilesTabContent,
+  ProjectsTabContent,
+  type StudentOverviewDTO,
+} from "./student-overview-tabs";
 
 import { DifficultyDonut, ProgressLineChart, TrendChart } from "@/components/charts";
 import { PageHeader } from "@/components/shared/page-header";
@@ -56,6 +69,9 @@ export function ProfileView({ userId }: { userId: string }) {
   const [days, setDays] = useState("90");
   const { data, error, isLoading, mutate } = useApi<UserHistoryDTO>(
     `/api/users/${userId}/history?days=${days}`,
+  );
+  const { data: overview, isLoading: overviewLoading } = useApi<StudentOverviewDTO>(
+    `/api/users/${userId}/overview`,
   );
 
   if (error) {
@@ -111,7 +127,9 @@ export function ProfileView({ userId }: { userId: string }) {
         title={user.name}
         description={`${user.registerNo} · ${user.department}${
           user.year ? ` · Year ${user.year}` : ""
-        }${user.section ? ` · Section ${user.section}` : ""}`}
+        }${user.section ? ` · Section ${user.section}` : ""}${
+          user.email ? ` · ${user.email}` : ""
+        }`}
         actions={
           <>
             <Select value={days} onValueChange={setDays}>
@@ -155,6 +173,19 @@ export function ProfileView({ userId }: { userId: string }) {
               <p className="truncate font-mono text-sm text-white/65">
                 {user.leetcodeUsername}
               </p>
+              <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-white/80">
+                <Mail className="size-3.5 shrink-0 text-white/60" />
+                {user.email ? (
+                  <a
+                    href={`mailto:${user.email}`}
+                    className="truncate underline-offset-2 hover:text-white hover:underline"
+                  >
+                    {user.email}
+                  </a>
+                ) : (
+                  <span className="text-white/50">No email on file</span>
+                )}
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <RoleBadge role={user.role} />
                 <StatusBadge status={user.status} syncError={user.syncError} />
@@ -164,6 +195,29 @@ export function ProfileView({ userId }: { userId: string }) {
                 ) : null}
                 {user.section ? (
                   <Badge variant="muted">Section {user.section}</Badge>
+                ) : null}
+                {(overview?.github?.profileUrl ?? user.githubUrl) ? (
+                  <a
+                    href={overview?.github?.profileUrl ?? user.githubUrl ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-white/25"
+                  >
+                    <Github className="size-3" /> GitHub
+                  </a>
+                ) : null}
+                {(overview?.linkedIn?.profileUrl ?? user.linkedinUrl) ? (
+                  <a
+                    href={overview?.linkedIn?.profileUrl ?? user.linkedinUrl ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-white/25"
+                  >
+                    <Linkedin className="size-3" /> LinkedIn
+                  </a>
+                ) : null}
+                {overview?.account.hasStudentAccount ? (
+                  <Badge variant="success">Portal Activated</Badge>
                 ) : null}
               </div>
             </div>
@@ -276,10 +330,26 @@ export function ProfileView({ userId }: { userId: string }) {
 
       {/* ── Charts ───────────────────────────────────────────────── */}
       <Tabs defaultValue="activity" className="mt-6">
-        <TabsList>
+        <TabsList className="flex h-auto flex-wrap gap-1">
           <TabsTrigger value="activity">Daily activity</TabsTrigger>
           <TabsTrigger value="progress">Cumulative progress</TabsTrigger>
           <TabsTrigger value="streak">Streak &amp; rank</TabsTrigger>
+          <TabsTrigger value="profiles">
+            <Github className="mr-1.5 size-3.5" />
+            GitHub &amp; LinkedIn
+          </TabsTrigger>
+          <TabsTrigger value="projects">
+            <FolderGit2 className="mr-1.5 size-3.5" />
+            Projects ({overview?.projects.length ?? 0})
+          </TabsTrigger>
+          <TabsTrigger value="od">
+            <Plane className="mr-1.5 size-3.5" />
+            OD Requests ({overview?.odRequests.length ?? 0})
+          </TabsTrigger>
+          <TabsTrigger value="extras">
+            <Award className="mr-1.5 size-3.5" />
+            Certs, Goals &amp; Career
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="activity">
@@ -445,6 +515,38 @@ export function ProfileView({ userId }: { userId: string }) {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        <TabsContent value="profiles">
+          {overviewLoading || !overview ? (
+            <Skeleton className="h-56 w-full" />
+          ) : (
+            <ProfilesTabContent overview={overview} />
+          )}
+        </TabsContent>
+
+        <TabsContent value="projects">
+          {overviewLoading || !overview ? (
+            <Skeleton className="h-56 w-full" />
+          ) : (
+            <ProjectsTabContent projects={overview.projects} />
+          )}
+        </TabsContent>
+
+        <TabsContent value="od">
+          {overviewLoading || !overview ? (
+            <Skeleton className="h-56 w-full" />
+          ) : (
+            <ODTabContent odRequests={overview.odRequests} />
+          )}
+        </TabsContent>
+
+        <TabsContent value="extras">
+          {overviewLoading || !overview ? (
+            <Skeleton className="h-56 w-full" />
+          ) : (
+            <ExtrasTabContent overview={overview} />
+          )}
         </TabsContent>
       </Tabs>
     </div>

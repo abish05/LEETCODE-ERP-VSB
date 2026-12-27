@@ -13,6 +13,28 @@ export class ApiError extends Error {
   }
 }
 
+function formatApiErrorMessage(base: string, details: unknown): string {
+  if (
+    details &&
+    typeof details === "object" &&
+    "fieldErrors" in details &&
+    details.fieldErrors &&
+    typeof details.fieldErrors === "object"
+  ) {
+    const summary = Object.entries(details.fieldErrors as Record<string, unknown>)
+      .map(([field, msgs]) => {
+        if (!Array.isArray(msgs) || msgs.length === 0) return "";
+        return `${field}: ${msgs.join(", ")}`;
+      })
+      .filter(Boolean)
+      .join(" · ");
+    if (summary && !base.includes(summary)) {
+      return `${base} — ${summary}`;
+    }
+  }
+  return base;
+}
+
 export async function fetcher<T>(url: string): Promise<T> {
   const response = await fetch(url, { credentials: "same-origin" });
 
@@ -21,8 +43,8 @@ export async function fetcher<T>(url: string): Promise<T> {
     let details: unknown;
     try {
       const body = await response.json();
-      message = body.error ?? message;
       details = body.details;
+      message = formatApiErrorMessage(body.error ?? message, details);
     } catch {
       /* Non-JSON error body — keep the status-based message. */
     }
@@ -50,8 +72,8 @@ export async function mutateJson<T>(
     let details: unknown;
     try {
       const payload = await response.json();
-      message = payload.error ?? message;
       details = payload.details;
+      message = formatApiErrorMessage(payload.error ?? message, details);
     } catch {
       /* ignore */
     }

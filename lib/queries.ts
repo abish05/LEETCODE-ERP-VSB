@@ -135,6 +135,8 @@ export const USER_SELECT = {
   role: true,
   leetcodeUsername: true,
   email: true,
+  githubUrl: true,
+  linkedinUrl: true,
   status: true,
   totalSolved: true,
   easySolved: true,

@@ -1,9 +1,21 @@
 "use client";
 
 import { COLLEGE_LOCATION, COLLEGE_NAME, APP_NAME } from "./constants";
-import { toCSV } from "./utils";
 
 export type ExportRow = Record<string, string | number | null | undefined>;
+
+function safeExportCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
 
 function download(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -22,10 +34,22 @@ function stamp(): string {
 }
 
 export function exportCSV(rows: ExportRow[], baseName: string) {
-  const csv = toCSV(rows);
+  if (rows.length === 0) return;
+  const cols = Object.keys(rows[0]);
+  const head = cols.map(safeExportCsvCell).join(",");
+  const body = rows.map((row) => cols.map((col) => safeExportCsvCell(row[col])).join(",")).join("\n");
+  const csv = `${head}\n${body}`;
   download(
     new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" }),
     `${baseName}-${stamp()}.csv`,
+  );
+}
+
+export function exportJSON(rows: ExportRow[], baseName: string) {
+  const json = JSON.stringify(rows, null, 2);
+  download(
+    new Blob([json], { type: "application/json;charset=utf-8;" }),
+    `${baseName}-${stamp()}.json`,
   );
 }
 
