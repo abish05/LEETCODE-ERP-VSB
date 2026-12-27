@@ -16,7 +16,7 @@ export async function GET() {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition":
-          'attachment; filename="leettrack-import-template.xlsx"',
+          'attachment; filename="control-unit-import-template.xlsx"',
         "Content-Length": String(buffer.byteLength),
       },
     });

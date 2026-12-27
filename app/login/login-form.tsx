@@ -152,8 +152,8 @@ export function LoginForm({
         )}
       </Button>
 
-      <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-        <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+      <div className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground">
+        <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <span>{copy.securityBadge}</span>
       </div>
     </form>

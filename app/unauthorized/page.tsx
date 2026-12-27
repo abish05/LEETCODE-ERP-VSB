@@ -15,7 +15,7 @@ const REASON_COPY: Record<
   not_registered: {
     title: "Account not authorized",
     message:
-      "Your Microsoft 365 account signed in successfully, but it is not registered as an authorized administrator for LeetCode Monitor. Public sign-up is disabled.",
+      "Your Microsoft 365 account signed in successfully, but it is not registered as an authorized administrator for CONTROL UNIT. Public sign-up is disabled.",
     icon: "user",
   },
   inactive: {

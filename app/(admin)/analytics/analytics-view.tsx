@@ -119,7 +119,7 @@ export function DepartmentAnalyticsView({
             <ExportMenu
               getRows={exportRows}
               baseName={
-                staffOnly ? "leettrack-staff-analytics" : "leettrack-departments"
+                staffOnly ? "control-unit-staff-analytics" : "control-unit-departments"
               }
               title={staffOnly ? "Staff Analytics" : "Department Analytics"}
               disabled={isLoading}

@@ -88,7 +88,7 @@ export function LeaderboardView() {
         actions={
           <ExportMenu
             getRows={exportRows}
-            baseName={`leettrack-leaderboard-${period}`}
+            baseName={`control-unit-leaderboard-${period}`}
             title={`Leaderboard — ${PERIOD_LABEL[period]}`}
             disabled={isLoading}
           />

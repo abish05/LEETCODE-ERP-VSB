@@ -148,6 +148,6 @@ export const config = {
    *  - Next.js internals and static assets
    */
   matcher: [
-    "/((?!api/auth|api/sync|api/health|_next/static|_next/image|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
+    "/((?!api/auth|api/sync|api/health|_next/static|_next/image|_vercel/|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
   ],
 };

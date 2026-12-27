@@ -207,7 +207,7 @@ export function UsersView() {
         return;
       }
       const exportRows = mapUsersToExportRows(users, DEFAULT_USER_EXPORT_KEYS);
-      const baseName = scope === "all" ? "leettrack-all-users" : "leettrack-users";
+      const baseName = scope === "all" ? "control-unit-all-users" : "control-unit-users";
       const subtitle = [
         `${formatNumber(exportRows.length)} record${exportRows.length === 1 ? "" : "s"}`,
         scope === "filtered" && filterSummary ? filterSummary : null,

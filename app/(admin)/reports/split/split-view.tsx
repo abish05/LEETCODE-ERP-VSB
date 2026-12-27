@@ -103,7 +103,7 @@ export function SplitReportView() {
         actions={
           <ExportMenu
             getRows={exportSummary}
-            baseName="leettrack-split-summary"
+            baseName="control-unit-split-summary"
             title="Split Report — Summary"
             disabled={isLoading}
           />
@@ -221,7 +221,7 @@ export function SplitReportView() {
                 <div className="flex items-center gap-2">
                   <ExportMenu
                     getRows={exportMembers}
-                    baseName={`leettrack-split-${selected.label.replace(/[^\w]+/g, "-")}`}
+                    baseName={`control-unit-split-${selected.label.replace(/[^\w]+/g, "-")}`}
                     title={`Split Report — ${selected.label}`}
                   />
                   <Button

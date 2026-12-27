@@ -12,7 +12,7 @@ const REASON_COPY: Record<string, { title: string; message: string }> = {
   invalid_tenant: {
     title: "Organization not permitted",
     message:
-      "Your Microsoft account belongs to a directory (tenant) that is not approved for LeetCode Monitor. Sign in using your authorized institutional Microsoft 365 account.",
+      "Your Microsoft account belongs to a directory (tenant) that is not approved for CONTROL UNIT. Sign in using your authorized institutional Microsoft 365 account.",
   },
   invalid_claims: {
     title: "Identity verification failed",

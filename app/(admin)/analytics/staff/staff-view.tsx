@@ -123,7 +123,7 @@ export function StaffAnalyticsView({ canEdit = false }: { canEdit?: boolean }) {
             ) : null}
             <ExportMenu
               getRows={exportRows}
-              baseName="leettrack-staff"
+              baseName="control-unit-staff"
               title="Staff Report"
               subtitle={`${formatNumber(data?.total ?? 0)} staff members`}
               disabled={isLoading}

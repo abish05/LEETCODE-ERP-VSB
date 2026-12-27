@@ -123,7 +123,7 @@ export function DailyReportView() {
             />
             <ExportMenu
               getRows={exportRows}
-              baseName={`leettrack-daily-${date}`}
+              baseName={`control-unit-daily-${date}`}
               title="Daily Report"
               subtitle={`${formatDate(date)} · ${formatNumber(data?.total ?? 0)} users`}
               disabled={isLoading}
