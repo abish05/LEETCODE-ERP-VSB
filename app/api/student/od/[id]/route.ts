@@ -90,8 +90,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
           status: "PENDING_STAFF",
           department: routing.department,
           classId: routing.classId,
-          assignedStaffId: routing.primaryStaff.id,
-          assignedHodId: routing.hod.id,
+          assignedStaffId: routing.primaryStaff?.id ?? null,
+          assignedHodId: routing.hod?.id ?? null,
           submittedAt: new Date(),
           version: { increment: 1 },
         },
@@ -103,18 +103,36 @@ export async function PATCH(request: NextRequest, { params }: Context) {
           stage: "SUBMIT",
           decision: "APPROVED",
           actorEmail: student.verifiedEmail ?? student.registerNo,
-          comment: parsed.data.comment ?? "Resubmitted by student (restarts at Stage 2).",
+          comment: parsed.data.comment ?? "Resubmitted by student (restarts at Stage 2: Class Staff).",
         },
       });
-      await tx.notification.create({
-        data: {
-          type: "SYSTEM",
-          category: "OD",
-          adminRecipientId: routing.primaryStaff.id,
-          title: "OD request resubmitted for Stage 2 review",
-          message: `${student.name} (${routing.classLabel}) resubmitted "${od.eventName}".`,
-        },
-      });
+      if (routing.primaryStaff) {
+        await tx.notification.create({
+          data: {
+            type: "SYSTEM",
+            category: "OD",
+            adminRecipientId: routing.primaryStaff.id,
+            title: "OD request resubmitted for Stage 2 review",
+            message: `${student.name} (${routing.classLabel}) resubmitted "${od.eventName}".`,
+          },
+        });
+      } else {
+        const supers = await tx.admin.findMany({
+          where: { role: "SUPER_ADMIN", isActive: true },
+          select: { id: true },
+        });
+        for (const sa of supers) {
+          await tx.notification.create({
+            data: {
+              type: "SYSTEM",
+              category: "OD",
+              adminRecipientId: sa.id,
+              title: "OD request resubmitted for Stage 2 (Super Admin fallback)",
+              message: `${student.name} (${routing.classLabel}) resubmitted "${od.eventName}".`,
+            },
+          });
+        }
+      }
       return true;
     });
 
@@ -132,8 +150,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         odRequestId: id,
         userId: student.userId,
         classId: routing.classId,
-        assignedStaffId: routing.primaryStaff.id,
-        assignedHodId: routing.hod.id,
+        assignedStaffId: routing.primaryStaff?.id ?? null,
+        assignedHodId: routing.hod?.id ?? null,
       },
     });
 

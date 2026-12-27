@@ -7,13 +7,16 @@
  * - In development only, localhost / 127.0.0.1 are permitted.
  * - On localhost, both portals can be previewed cleanly without DNS changes;
  *   path prefix (`/student/*` vs admin routes) determines portal in dev, while
- *   production strictly isolates `students.vsbcetc.org` vs
- *   `leetcodemonitor.vsbcetc.org`.
+ *   production strictly isolates `students.vsbcetc.org` vs management hosts
+ *   (`controlunit.vsbcetc.org` and transition host `leetcodemonitor.vsbcetc.org`).
  */
 
 export type PortalKind = "student" | "management" | "unknown";
 
-const DEFAULT_ADMIN_HOSTS = ["leetcodemonitor.vsbcetc.org"];
+const DEFAULT_ADMIN_HOSTS = [
+  "controlunit.vsbcetc.org",
+  "leetcodemonitor.vsbcetc.org",
+];
 const DEFAULT_STUDENT_HOSTS = ["students.vsbcetc.org"];
 const DEV_HOSTS = ["localhost", "127.0.0.1"];
 

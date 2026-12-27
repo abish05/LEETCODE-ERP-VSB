@@ -78,7 +78,7 @@ export function StudentShell({
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
           <Link href="/student/dashboard" className="min-w-0 flex-1">
-            <BrandLockup />
+            <BrandLockup variant="student" />
           </Link>
           <Button
             variant="ghost"

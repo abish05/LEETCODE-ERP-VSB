@@ -42,7 +42,7 @@ export default async function FacultyDashboardPage() {
     prisma.oDRequest.count({
       where: {
         status: {
-          in: ["PENDING_STAFF", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_SUPER_ADMIN"],
+          in: ["PENDING_STAFF", "PENDING_HOD", "PENDING_PRINCIPAL"],
         },
         ...(admin.department ? { department: admin.department } : {}),
       },

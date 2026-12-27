@@ -215,7 +215,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     isSensitive: false,
   },
 
-  // Five-Stage OD Workflow
+  // Four-Stage OD Workflow (Student -> Class Staff -> Department HOD -> Principal)
   {
     key: "od_requests.read",
     module: "OD Workflow",
@@ -256,8 +256,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     key: "od_requests.final_approve",
     module: "OD Workflow",
     action: "Approve",
-    label: "Stage 5 Final OD approval",
-    description: "Final authoritative approval for campus OD requests.",
+    label: "Super Admin cross-role OD acting authority",
+    description: "Act sequentially as Class Staff, Department HOD, or Principal with full audit trail.",
     defaultScope: "INSTITUTION",
     isSensitive: true,
     isSystemLocked: true,

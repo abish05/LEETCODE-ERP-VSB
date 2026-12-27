@@ -95,17 +95,17 @@ export function getPortalCopy(portal: LoginPortal): LoginPortalCopy {
   }
 
   return {
-    brandEyebrow: "LeetCode Monitor",
-    heroTitleLine1: "Every student\u2019s progress,",
-    heroTitleHighlight: "in one daily picture.",
+    brandEyebrow: "CONTROL UNIT",
+    heroTitleLine1: "Institutional control,",
+    heroTitleHighlight: "unified in one workspace.",
     heroDescription:
-      "LeetTrack AI syncs public LeetCode profiles daily, delivers department-wise analytics, leaderboards, and faculty tools — secured with Microsoft 365 single sign-on.",
+      "CONTROL UNIT streamlines academic operations, LeetCode monitoring, 4-stage OD approvals, department analytics, and RBAC governance — secured with Microsoft 365 single sign-on.",
     metricValue: "RBAC",
     metricLabel: "5 Access Roles",
-    cardEyebrow: "LeetCode Monitor",
+    cardEyebrow: "CONTROL UNIT",
     cardHeading: "Faculty & Admin sign-in",
     cardDescription:
-      "Sign in with your authorized Microsoft 365 organizational account to access the portal.",
+      "Sign in with your authorized Microsoft 365 organizational account to access CONTROL UNIT.",
     buttonLabel: "Continue with Microsoft",
     securityBadge: "Protected by Microsoft Entra ID & Role-Based Access Control",
     noticeTitle: "Restricted organizational portal",

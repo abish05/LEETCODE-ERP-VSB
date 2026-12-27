@@ -291,7 +291,6 @@ export function neutralizeFormulaCell(value: string | null | undefined): string 
 }
 
 const STAGE_PRIORITY: Record<string, number> = {
-  SUPER_ADMIN: 5,
   PRINCIPAL: 4,
   HOD: 3,
   STAFF: 2,
@@ -320,7 +319,18 @@ export function resolveFinalApproval(
 
   const actorName = latest.actorAdmin?.name?.trim() || "";
   const actorEmail = latest.actorAdmin?.email?.trim() || latest.actorEmail?.trim() || "";
-  const roleLabel = latest.actorRole || latest.stage;
+  const stageCapacity =
+    latest.stage === "STAFF"
+      ? "Class Staff"
+      : latest.stage === "HOD"
+        ? "Department HOD"
+        : latest.stage === "PRINCIPAL"
+          ? "Principal"
+          : latest.stage;
+  const roleLabel =
+    latest.actorRole === "SUPER_ADMIN"
+      ? `SUPER_ADMIN — Acting as ${stageCapacity}`
+      : latest.actorRole || stageCapacity;
 
   let approvedBy = roleLabel;
   if (actorName && actorEmail) {

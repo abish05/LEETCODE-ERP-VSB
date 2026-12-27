@@ -30,7 +30,6 @@ export async function GET(request: NextRequest) {
                 status: {
                   in: [
                     "PENDING_PRINCIPAL",
-                    "PENDING_SUPER_ADMIN",
                     "APPROVED",
                     "REJECTED",
                   ] as never,

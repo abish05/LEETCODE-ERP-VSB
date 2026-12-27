@@ -4,10 +4,9 @@ import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Lock, ShieldCheck } from "lucide-react";
 
-import { CollegeLogo } from "@/components/brand";
+import { CollegeLogo, ControlUnitMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import {
-  APP_NAME,
   APP_TAGLINE,
   COLLEGE_LOCATION,
   COLLEGE_MOTTO,
@@ -206,15 +205,21 @@ export function LoginPortalView({
         />
 
         <div className="relative flex items-center gap-4">
-          <span className="grid size-16 place-items-center rounded-2xl bg-white p-2 shadow-lg">
-            <CollegeLogo size={56} priority />
-          </span>
+          {activePortal === "student" ? (
+            <span className="grid size-14 place-items-center rounded-xl bg-white p-1.5 shadow-md">
+              <CollegeLogo size={48} priority />
+            </span>
+          ) : (
+            <span className="grid size-14 place-items-center rounded-xl shadow-md ring-1 ring-white/15">
+              <ControlUnitMark size={56} />
+            </span>
+          )}
           <div className="leading-tight text-white">
             <p className="text-lg font-bold tracking-tight">
               {copy.brandEyebrow}
             </p>
-            <p className="text-sm text-white/65">
-              {APP_NAME} · {APP_TAGLINE}
+            <p className="text-xs text-white/65">
+              {activePortal === "student" ? "Student Intelligence Portal" : APP_TAGLINE}
             </p>
           </div>
         </div>
@@ -256,11 +261,17 @@ export function LoginPortalView({
       <section className="flex items-center justify-center bg-background px-6 py-12">
         <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-sm sm:p-10">
           <div className="mb-8 flex flex-col items-center text-center">
-            <div className="mb-4 grid size-16 place-items-center rounded-2xl bg-secondary/70 p-2 ring-1 ring-border lg:hidden">
-              <CollegeLogo size={52} priority />
-            </div>
-            <span className="mb-3 hidden size-12 place-items-center rounded-xl bg-primary/10 text-primary lg:grid">
-              <Lock className="size-6" />
+            {activePortal === "student" ? (
+              <div className="mb-4 grid size-14 place-items-center rounded-xl bg-secondary/70 p-1.5 ring-1 ring-border lg:hidden">
+                <CollegeLogo size={46} priority />
+              </div>
+            ) : (
+              <div className="mb-4 grid size-12 place-items-center rounded-xl shadow-sm lg:hidden">
+                <ControlUnitMark size={48} />
+              </div>
+            )}
+            <span className="mb-3 hidden size-11 place-items-center rounded-lg bg-primary/10 text-primary lg:grid">
+              <Lock className="size-5" />
             </span>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
               {copy.cardEyebrow}

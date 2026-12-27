@@ -99,6 +99,8 @@ describe("Login portal resolution & toggle state synchronization", () => {
 
     assert.equal(studentCopy.cardHeading, "Student sign-in");
     assert.equal(mgmtCopy.cardHeading, "Faculty & Admin sign-in");
+    assert.equal(mgmtCopy.cardEyebrow, "CONTROL UNIT");
+    assert.equal(studentCopy.cardEyebrow, "Student Portal");
     assert.notEqual(studentCopy.cardDescription, mgmtCopy.cardDescription);
     assert.notEqual(studentCopy.buttonLabel, mgmtCopy.buttonLabel);
     assert.notEqual(studentCopy.noticeBody, mgmtCopy.noticeBody);

@@ -30,8 +30,11 @@ interface ODRoutingPreview {
   department: string;
   academicYearLabel?: string;
   primaryStaffName: string | null;
+  primaryStaffIsSuperAdminFallback?: boolean;
   hodName: string | null;
   hodIsActing?: boolean;
+  hodIsSuperAdminFallback?: boolean;
+  superAdminFallbackAvailable?: boolean;
 }
 
 interface ODRequestRow {
@@ -50,6 +53,7 @@ interface ODRequestRow {
     stage: string;
     decision: string;
     actorEmail: string | null;
+    actorRole?: string | null;
     comment: string | null;
     createdAt: string;
   }>;
@@ -60,7 +64,6 @@ const OD_STAGES = [
   { key: "PENDING_STAFF", label: "Class Staff" },
   { key: "PENDING_HOD", label: "Dept HOD" },
   { key: "PENDING_PRINCIPAL", label: "Principal" },
-  { key: "PENDING_SUPER_ADMIN", label: "Super Admin" },
 ] as const;
 
 function activeStageIndex(status: string): number {
@@ -71,13 +74,57 @@ function activeStageIndex(status: string): number {
       return 2;
     case "PENDING_PRINCIPAL":
       return 3;
-    case "PENDING_SUPER_ADMIN":
-      return 4;
     case "APPROVED":
-      return 5;
+      return 4;
     default:
       return 0;
   }
+}
+
+function formatOdIst(value: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).format(new Date(value)) + " IST"
+    );
+  } catch {
+    return formatDateTime(value);
+  }
+}
+
+function formatApprovalEntry(a: ODRequestRow["approvals"][number]): {
+  heading: string;
+  note: string | null;
+} {
+  const raw = a.comment ?? "";
+  const actingMatch = raw.match(/^\[Acting as (Class Staff|Department HOD|Principal)\]\s*(.*)$/);
+  const stageLabel =
+    a.stage === "SUBMIT"
+      ? "Submitted"
+      : a.stage === "STAFF"
+        ? "Class Staff"
+        : a.stage === "HOD"
+          ? "Dept HOD"
+          : a.stage === "PRINCIPAL"
+            ? "Principal"
+            : a.stage;
+  if (actingMatch) {
+    return {
+      heading: `${a.decision.replaceAll("_", " ")} by ${a.actorEmail ?? "Super Admin"} — Acting as ${actingMatch[1]}`,
+      note: actingMatch[2] || null,
+    };
+  }
+  return {
+    heading: `${stageLabel} · ${a.decision.replaceAll("_", " ")}${a.actorEmail ? ` by ${a.actorEmail}` : ""}`,
+    note: raw || null,
+  };
 }
 
 export default function StudentODPage() {
@@ -128,7 +175,7 @@ export default function StudentODPage() {
         endAt: end.toISOString(),
         submitNow: true,
       });
-      toast.success("OD request submitted (Stage 1: Pending Staff).");
+      toast.success("OD request submitted (Stage 2: Pending Class Staff).");
       setOpen(false);
       setEventName("");
       setOrganizer("");
@@ -177,7 +224,7 @@ export default function StudentODPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">OD Applications</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            5-stage approval flow: Student → Class Staff → Dept HOD → Principal → Super Admin.
+            4-stage approval flow: Student → Class Staff → Department HOD → Principal.
           </p>
         </div>
         <Button onClick={() => setOpen(true)} disabled={routing ? !routing.ready : false}>
@@ -202,30 +249,34 @@ export default function StudentODPage() {
                 : routing.message}
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
+          <CardContent className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-md bg-secondary/40 px-3 py-2">
-              <p className="text-muted-foreground">Class</p>
+              <p className="text-muted-foreground">Stage 1 · Class</p>
               <p className="font-medium">{routing.classLabel ?? "Unassigned"}</p>
             </div>
             <div className="rounded-md bg-secondary/40 px-3 py-2">
-              <p className="text-muted-foreground">Stage 2 · Staff</p>
-              <p className="font-medium">{routing.primaryStaffName ?? "Missing"}</p>
-            </div>
-            <div className="rounded-md bg-secondary/40 px-3 py-2">
-              <p className="text-muted-foreground">Stage 3 · HOD</p>
+              <p className="text-muted-foreground">Stage 2 · Class Staff</p>
               <p className="font-medium">
-                {routing.hodName
-                  ? `${routing.hodName}${routing.hodIsActing ? " (Acting)" : ""}`
-                  : "Missing"}
+                {routing.primaryStaffName
+                  ? routing.primaryStaffName
+                  : routing.primaryStaffIsSuperAdminFallback
+                    ? "Super Admin (Fallback)"
+                    : "Missing"}
               </p>
             </div>
             <div className="rounded-md bg-secondary/40 px-3 py-2">
-              <p className="text-muted-foreground">Stage 4 · Principal</p>
-              <p className="font-medium">Institution Principal</p>
+              <p className="text-muted-foreground">Stage 3 · Dept HOD</p>
+              <p className="font-medium">
+                {routing.hodName
+                  ? `${routing.hodName}${routing.hodIsActing ? " (Acting)" : ""}`
+                  : routing.hodIsSuperAdminFallback
+                    ? "Super Admin (Fallback)"
+                    : "Missing"}
+              </p>
             </div>
             <div className="rounded-md bg-secondary/40 px-3 py-2">
-              <p className="text-muted-foreground">Stage 5 · Final</p>
-              <p className="font-medium">Super Admin</p>
+              <p className="text-muted-foreground">Stage 4 · Final</p>
+              <p className="font-medium">Institution Principal</p>
             </div>
           </CardContent>
         </Card>
@@ -305,18 +356,22 @@ export default function StudentODPage() {
                   })}
                 </div>
                 <p className="text-muted-foreground">
-                  {formatDateTime(r.startAt)} → {formatDateTime(r.endAt)}
+                  {formatOdIst(r.startAt)} → {formatOdIst(r.endAt)}
                   {r.classLabel ? ` · ${r.classLabel}` : ""}
                 </p>
                 <p>{r.purpose}</p>
                 {r.approvals.length > 0 ? (
                   <div className="mt-2 space-y-1 border-t border-border pt-2">
-                    {r.approvals.map((a) => (
-                      <p key={a.id} className="text-muted-foreground">
-                        <strong>{a.stage}</strong> · {a.decision} ({formatDateTime(a.createdAt)})
-                        {a.comment ? ` — ${a.comment}` : ""}
-                      </p>
-                    ))}
+                    {r.approvals.map((a) => {
+                      const entry = formatApprovalEntry(a);
+                      return (
+                        <p key={a.id} className="text-muted-foreground">
+                          <strong className="text-foreground/90">{entry.heading}</strong>{" "}
+                          ({formatOdIst(a.createdAt)})
+                          {entry.note ? ` — ${entry.note}` : ""}
+                        </p>
+                      );
+                    })}
                   </div>
                 ) : null}
               </CardContent>
@@ -335,7 +390,9 @@ export default function StudentODPage() {
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>New OD request</DialogTitle>
-            <DialogDescription>Enters Stage 1 (Assigned Staff) upon submission.</DialogDescription>
+            <DialogDescription>
+              Enters Stage 2 (Class Staff) upon submission and ends at Stage 4 (Principal).
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-3">
             {formError ? (

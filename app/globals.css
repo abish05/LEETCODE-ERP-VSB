@@ -5,95 +5,97 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Brand palette
- * ─────────────
- * Deep Indigo #4f46e5 / Indigo #3730a3 / Slate Blue #6366f1 replace the
- * college crest's red/gold for a neutral, professional admin-platform look.
- * Difficulty colours are LeetCode's own, so the charts read the same way the
- * students' profiles do.
+ * CONTROL UNIT — Enterprise Academic Control Design System
+ * ────────────────────────────────────────────────────────
+ * Primary brand:     Deep Navy      #0B1F3A
+ * Primary action:    Electric Blue  #2563EB
+ * App background:    Soft Grey      #F5F7FA
+ * Content surface:   Pure White     #FFFFFF
+ * Semantic states:   Green #16A34A · Amber #D97706 · Red #DC2626
+ * Difficulty colors: LeetCode native teal/amber/rose for chart continuity
  */
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #f5f7fa;
+  --foreground: #0b1f3a;
 
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #0b1f3a;
 
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
+  --popover-foreground: #0b1f3a;
 
-  --primary: #4f46e5;
+  --primary: #2563eb;
   --primary-foreground: #ffffff;
 
-  --secondary: #eef2ff;
+  --secondary: #eef2f6;
   --secondary-foreground: #1e293b;
 
-  --muted: #eef2ff;
-  --muted-foreground: #64748b;
+  --muted: #f1f5f9;
+  --muted-foreground: #5b6b82;
 
-  --accent: #6366f1;
+  --accent: #2563eb;
   --accent-foreground: #ffffff;
 
-  --destructive: #ef4444;
+  --destructive: #dc2626;
   --destructive-foreground: #ffffff;
 
-  --success: #10b981;
-  --warning: #f59e0b;
-  --info: #06b6d4;
+  --success: #16a34a;
+  --warning: #d97706;
+  --info: #0284c7;
 
   --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #4f46e5;
+  --input: #cbd5e1;
+  --ring: #2563eb;
 
-  --navy: #0f172a;
-  --navy-light: #1e3a8a;
-  --gold: #6366f1;
-  --brand-red: #4f46e5;
+  --navy: #0b1f3a;
+  --navy-light: #16335b;
+  --gold: #3b82f6;
+  --brand-red: #2563eb;
 
   --easy: #00b8a3;
   --medium: #ffb800;
   --hard: #ff375f;
 
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 }
 
 .dark {
-  --background: #0a1120;
-  --foreground: #e8edf5;
+  --background: #091322;
+  --foreground: #e6edf6;
 
-  --card: #101a2e;
-  --card-foreground: #e8edf5;
+  --card: #0f1d33;
+  --card-foreground: #e6edf6;
 
-  --popover: #101a2e;
-  --popover-foreground: #e8edf5;
+  --popover: #0f1d33;
+  --popover-foreground: #e6edf6;
 
-  --primary: #6366f1;
+  --primary: #3b82f6;
   --primary-foreground: #ffffff;
 
-  --secondary: #1a2740;
-  --secondary-foreground: #e8edf5;
+  --secondary: #162947;
+  --secondary-foreground: #e6edf6;
 
-  --muted: #1a2740;
-  --muted-foreground: #94a3b8;
+  --muted: #162947;
+  --muted-foreground: #94a7c2;
 
-  --accent: #6366f1;
+  --accent: #3b82f6;
   --accent-foreground: #ffffff;
 
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
 
-  --success: #10b981;
+  --success: #22c55e;
   --warning: #f59e0b;
-  --info: #06b6d4;
+  --info: #38bdf8;
 
-  --border: #22304c;
-  --input: #22304c;
-  --ring: #6366f1;
+  --border: #1e3354;
+  --input: #263f66;
+  --ring: #3b82f6;
 
-  --navy: #0d1830;
-  --navy-light: #1e3a8a;
-  --gold: #6366f1;
-  --brand-red: #6366f1;
+  --navy: #0b182d;
+  --navy-light: #16335b;
+  --gold: #60a5fa;
+  --brand-red: #3b82f6;
 }
 
 @theme inline {
@@ -151,13 +153,19 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Tabular figures keep report columns from jittering as values change. */
+  /* Accessible keyboard focus indicator (WCAG 2.2 AA). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Tabular figures keep numeric columns aligned. */
   .tabular {
     font-variant-numeric: tabular-nums;
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+    background-color: color-mix(in srgb, var(--primary) 20%, transparent);
   }
 }
 
@@ -167,39 +175,52 @@
     scrollbar-color: var(--border) transparent;
   }
   .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
   }
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: var(--border);
+    background-color: color-mix(in srgb, var(--muted-foreground) 30%, transparent);
     border-radius: 9999px;
   }
   .scrollbar-thin::-webkit-scrollbar-track {
     background: transparent;
   }
 
+  /* Restrained institutional deep-navy chrome surface. */
   .brand-gradient {
+    background-color: var(--navy);
     background-image: linear-gradient(
-      135deg,
-      var(--navy) 0%,
-      var(--navy-light) 55%,
-      #1d4ed8 100%
+      180deg,
+      #0b1f3a 0%,
+      #0e2748 100%
     );
   }
 
   .animate-in-up {
-    animation: in-up 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: in-up 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 
 @keyframes in-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Respect reduced motion preferences (WCAG 2.2). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

@@ -47,9 +47,12 @@ export async function GET() {
             classLabel: routing.classLabel,
             department: routing.department,
             academicYearLabel: routing.academicYearLabel,
-            primaryStaffName: routing.primaryStaff.name,
-            hodName: routing.hod.name,
-            hodIsActing: routing.hod.isActing,
+            primaryStaffName: routing.primaryStaff?.name ?? null,
+            primaryStaffIsSuperAdminFallback: routing.primaryStaffIsSuperAdminFallback,
+            hodName: routing.hod?.name ?? null,
+            hodIsActing: routing.hod?.isActing ?? false,
+            hodIsSuperAdminFallback: routing.hodIsSuperAdminFallback,
+            superAdminFallbackAvailable: routing.superAdminFallbackAvailable,
           }
         : {
             ready: false,
@@ -58,8 +61,11 @@ export async function GET() {
             classLabel: routing.classLabel ?? null,
             department: routing.department ?? student.department,
             primaryStaffName: routing.primaryStaff?.name ?? null,
+            primaryStaffIsSuperAdminFallback: false,
             hodName: routing.hod?.name ?? null,
             hodIsActing: routing.hod?.isActing ?? false,
+            hodIsSuperAdminFallback: false,
+            superAdminFallbackAvailable: false,
           },
       requests: requests.map((r) => ({
         ...r,
@@ -134,8 +140,8 @@ export async function POST(request: NextRequest) {
           endAt,
           venue: parsed.data.venue,
           studentRemarks: parsed.data.studentRemarks || null,
-          assignedStaffId: routing.ok ? routing.primaryStaff.id : null,
-          assignedHodId: routing.ok ? routing.hod.id : null,
+          assignedStaffId: routing.ok ? (routing.primaryStaff?.id ?? null) : null,
+          assignedHodId: routing.ok ? (routing.hod?.id ?? null) : null,
           status: initialStatus,
           submittedAt: parsed.data.submitNow ? now : null,
         },
@@ -149,18 +155,36 @@ export async function POST(request: NextRequest) {
             decision: "APPROVED",
             actorEmail: student.verifiedEmail ?? student.registerNo,
             comment:
-              "Submitted for 5-stage approval: Class Staff → Dept HOD → Principal → Super Admin.",
+              "Submitted for 4-stage approval: Student → Class Staff → Department HOD → Principal.",
           },
         });
-        await tx.notification.create({
-          data: {
-            type: "SYSTEM",
-            category: "OD",
-            adminRecipientId: routing.primaryStaff.id,
-            title: "New OD request awaiting Stage 2 review",
-            message: `${student.name} (${routing.classLabel}) submitted "${parsed.data.eventName}".`,
-          },
-        });
+        if (routing.primaryStaff) {
+          await tx.notification.create({
+            data: {
+              type: "SYSTEM",
+              category: "OD",
+              adminRecipientId: routing.primaryStaff.id,
+              title: "New OD request awaiting Stage 2 (Class Staff) review",
+              message: `${student.name} (${routing.classLabel}) submitted "${parsed.data.eventName}".`,
+            },
+          });
+        } else {
+          const supers = await tx.admin.findMany({
+            where: { role: "SUPER_ADMIN", isActive: true },
+            select: { id: true },
+          });
+          for (const sa of supers) {
+            await tx.notification.create({
+              data: {
+                type: "SYSTEM",
+                category: "OD",
+                adminRecipientId: sa.id,
+                title: "New OD request awaiting Stage 2 review (Super Admin fallback)",
+                message: `${student.name} (${routing.classLabel}) submitted "${parsed.data.eventName}". No primary Class Staff assigned.`,
+              },
+            });
+          }
+        }
       }
 
       return od;
@@ -175,8 +199,10 @@ export async function POST(request: NextRequest) {
           userId: student.userId,
           classId: routing.classId,
           department: routing.department,
-          assignedStaffId: routing.primaryStaff.id,
-          assignedHodId: routing.hod.id,
+          assignedStaffId: routing.primaryStaff?.id ?? null,
+          assignedHodId: routing.hod?.id ?? null,
+          primaryStaffIsSuperAdminFallback: routing.primaryStaffIsSuperAdminFallback,
+          hodIsSuperAdminFallback: routing.hodIsSuperAdminFallback,
         },
       });
     }
