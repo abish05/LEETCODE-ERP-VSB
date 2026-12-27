@@ -1,5 +1,6 @@
 import NextAuth, { customFetch } from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import { cookies, headers } from "next/headers";
 
 import { authConfig } from "./auth.config";
 import { recordAuditLog } from "./lib/audit";
@@ -10,7 +11,15 @@ import {
   getEntraConfig,
   validateEntraClaims,
 } from "./lib/entra-config";
+import { classifyHost } from "./lib/hosts";
 import { prisma } from "./lib/prisma";
+import { createStudentHandoff, PORTAL_INTENT_COOKIE } from "./lib/student-auth";
+import {
+  evaluateAutoEmailBind,
+  evaluateDirectoryCandidateConflicts,
+  hasEntraBindingMismatch,
+  isVerifiedEmailAutoBindEnabled,
+} from "./lib/student-binding-policy";
 
 const entraConfig = getEntraConfig();
 
@@ -21,7 +30,6 @@ function buildEntraProvider() {
     issuer:
       entraConfig.issuer ||
       "https://login.microsoftonline.com/organizations/v2.0",
-    // OpenID Connect only — no unnecessary Microsoft Graph permissions or photo fetches.
     authorization: {
       params: {
         scope: "openid profile email",
@@ -29,7 +37,6 @@ function buildEntraProvider() {
       },
     },
     checks: ["pkce", "state", "nonce"],
-    // Never allow Auth.js automatic email-based linking.
     allowDangerousEmailAccountLinking: false,
     profile(profile) {
       const hasValidIds =
@@ -45,8 +52,6 @@ function buildEntraProvider() {
         "";
 
       return {
-        // Passed to `account.providerAccountId` by Auth.js as `${tid}:${oid}`.
-        // If missing, pass empty string so `signIn` explicitly rejects it.
         id: hasValidIds ? formatEntraAccountKey(profile.tid, profile.oid) : "",
         name:
           (typeof profile.name === "string" && profile.name.trim()) ||
@@ -58,8 +63,6 @@ function buildEntraProvider() {
     },
   });
 
-  // Override Auth.js's built-in discovery fetch to handle hyphenated tenant GUIDs
-  // (Auth.js v5 beta uses `(\w+)` which truncates UUIDs at the first hyphen).
   return {
     ...provider,
     async [customFetch](...args: Parameters<typeof fetch>) {
@@ -83,6 +86,303 @@ function buildEntraProvider() {
   };
 }
 
+/**
+ * Resolves the target portal safely:
+ * - Production hosts ALWAYS strictly determine portal from the allowlist.
+ * - On local dev (localhost/127.0.0.1), honor `lt.portal-intent` cookie so both
+ *   portals can be tested locally without DNS changes.
+ */
+async function resolveSignInPortal(): Promise<"student" | "management" | "unknown"> {
+  const h = await headers();
+  const rawHost = h.get("host") || h.get("x-forwarded-host");
+  const info = classifyHost(rawHost);
+
+  if (info.portal === "unknown") return "unknown";
+  if (info.portal === "student") return "student";
+
+  if (info.isLocalDev || info.isPreviewHost) {
+    const store = await cookies();
+    if (store.get(PORTAL_INTENT_COOKIE)?.value === "student") {
+      return "student";
+    }
+  }
+  return "management";
+}
+
+async function handleStudentSignIn(claims: {
+  oid: string;
+  tid: string;
+  email: string | null;
+  name: string;
+  emailDomainVerified: boolean;
+}): Promise<string> {
+  const { oid, tid, email, name, emailDomainVerified } = claims;
+
+  // 1. Primary lookup: immutable Entra (tenantId, objectId) on StudentAccount.
+  const bound = await prisma.studentAccount.findUnique({
+    where: { entraTenantId_entraOid: { entraTenantId: tid, entraOid: oid } },
+    include: { user: { select: { id: true, name: true, role: true } } },
+  });
+
+  if (bound) {
+    if (
+      hasEntraBindingMismatch(bound, tid, oid) ||
+      bound.status !== "ACTIVE"
+    ) {
+      await recordAuditLog({
+        action: "LOGIN_DENIED_INACTIVE",
+        targetEmail: bound.verifiedEmail ?? email,
+        metadata: {
+          portal: "student",
+          studentAccountId: bound.id,
+          userId: bound.userId,
+          status: bound.status,
+          tid,
+          oid,
+        },
+      });
+      return "/unauthorized?reason=inactive";
+    }
+
+    const now = new Date();
+    await prisma.studentAccount.update({
+      where: { id: bound.id },
+      data: { lastLoginAt: now, lastActive: now },
+    });
+
+    await recordAuditLog({
+      action: "STUDENT_LOGIN_SUCCESS",
+      targetEmail: bound.verifiedEmail ?? email,
+      metadata: {
+        studentAccountId: bound.id,
+        userId: bound.userId,
+        matchedBy: "entra_oid",
+        tid,
+        oid,
+      },
+    });
+
+    const ticket = await createStudentHandoff({
+      kind: "SESSION",
+      studentAccountId: bound.id,
+    });
+    return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
+  }
+
+  // 2. First-time automatic bind via `VERIFIED_EMAIL` is DISABLED by default
+  //    (feature-gated behind `ENABLE_STUDENT_VERIFIED_EMAIL_AUTO_BIND === "true"`).
+  //    When disabled or unresolved, students must use a fresh admin-issued activation code.
+  const autoBindEnabled = isVerifiedEmailAutoBindEnabled();
+  if (autoBindEnabled && email && emailDomainVerified) {
+    const matchedUsers = await prisma.user.findMany({
+      where: { email: { equals: email, mode: "insensitive" }, role: "STUDENT" },
+      include: { studentAccount: true },
+      take: 2,
+    });
+
+    const targetUser = matchedUsers.length === 1 ? matchedUsers[0] : null;
+    const existingAcc = targetUser?.studentAccount ?? null;
+
+    const decision = evaluateAutoEmailBind({
+      autoBindEnabled,
+      email,
+      emailDomainVerified,
+      matchedUserCount: matchedUsers.length,
+      existingAccount: existingAcc
+        ? {
+            id: existingAcc.id,
+            userId: existingAcc.userId,
+            entraTenantId: existingAcc.entraTenantId,
+            entraOid: existingAcc.entraOid,
+            status: existingAcc.status,
+          }
+        : null,
+      tid,
+      oid,
+    });
+
+    if (!decision.allowed) {
+      if (decision.outcome === "deny_identity_mismatch") {
+        await recordAuditLog({
+          action: "LOGIN_DENIED_INVALID_CLAIMS",
+          targetEmail: email,
+          metadata: {
+            portal: "student",
+            reason: "student_entra_binding_mismatch",
+            userId: targetUser?.id ?? null,
+            tid,
+            attemptedOid: oid,
+          },
+        });
+        return "/access-denied?reason=identity_mismatch";
+      }
+      if (decision.outcome === "deny_inactive") {
+        await recordAuditLog({
+          action: "LOGIN_DENIED_INACTIVE",
+          targetEmail: email,
+          metadata: {
+            portal: "student",
+            userId: targetUser?.id ?? null,
+            status: existingAcc?.status ?? null,
+          },
+        });
+        return "/unauthorized?reason=inactive";
+      }
+      // Fall through to PENDING_ACTIVATION (e.g., PENDING_REVERIFICATION, ambiguous/unmatched).
+    } else if (targetUser) {
+      // Check staged DirectoryMatchCandidate conflicts & duplicate Entra identities.
+      const candidates = await prisma.directoryMatchCandidate.findMany({
+        where: {
+          OR: [
+            { entraTenantId: tid, entraOid: oid },
+            { suggestedUserId: targetUser.id },
+            { mail: { equals: email, mode: "insensitive" } },
+            { upn: { equals: email, mode: "insensitive" } },
+          ],
+        },
+        select: {
+          entraTenantId: true,
+          entraOid: true,
+          upn: true,
+          mail: true,
+          accountEnabled: true,
+          matchStatus: true,
+          suggestedUserId: true,
+          suggestedAdminId: true,
+          resolution: true,
+        },
+      });
+
+      const conflictCheck = evaluateDirectoryCandidateConflicts({
+        mode: "auto_email",
+        tid,
+        oid,
+        targetUserId: targetUser.id,
+        email,
+        candidates,
+      });
+
+      if (conflictCheck.blocked) {
+        await recordAuditLog({
+          action: "LOGIN_DENIED_INVALID_CLAIMS",
+          targetEmail: email,
+          metadata: {
+            portal: "student",
+            reason: conflictCheck.reason,
+            userId: targetUser.id,
+            tid,
+            attemptedOid: oid,
+          },
+        });
+        // Fail closed to activation-code flow (never auto-bind a conflicted/duplicate identity).
+      } else {
+        const now = new Date();
+        let boundAccountId: string | null = null;
+
+        try {
+          if (existingAcc) {
+            const updated = await prisma.studentAccount.updateMany({
+              where: {
+                id: existingAcc.id,
+                entraOid: null,
+                status: "PENDING_ACTIVATION",
+                OR: [{ entraTenantId: null }, { entraTenantId: tid }],
+              },
+              data: {
+                entraTenantId: tid,
+                entraOid: oid,
+                verifiedEmail: email,
+                status: "ACTIVE",
+                activationMethod: "VERIFIED_EMAIL",
+                activatedAt: existingAcc.activatedAt ?? now,
+                lastLoginAt: now,
+                lastActive: now,
+              },
+            });
+            if (updated.count !== 1) {
+              await recordAuditLog({
+                action: "LOGIN_DENIED_INVALID_CLAIMS",
+                targetEmail: email,
+                metadata: {
+                  portal: "student",
+                  reason: "student_bind_race_or_state_changed",
+                  userId: targetUser.id,
+                  tid,
+                  attemptedOid: oid,
+                },
+              });
+              return "/access-denied?reason=identity_mismatch";
+            }
+            boundAccountId = existingAcc.id;
+          } else {
+            const created = await prisma.studentAccount.create({
+              data: {
+                userId: targetUser.id,
+                entraTenantId: tid,
+                entraOid: oid,
+                verifiedEmail: email,
+                status: "ACTIVE",
+                activationMethod: "VERIFIED_EMAIL",
+                activatedAt: now,
+                lastLoginAt: now,
+                lastActive: now,
+              },
+            });
+            boundAccountId = created.id;
+          }
+        } catch (err) {
+          if (
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002"
+          ) {
+            await recordAuditLog({
+              action: "LOGIN_DENIED_INVALID_CLAIMS",
+              targetEmail: email,
+              metadata: {
+                portal: "student",
+                reason: "student_bind_unique_conflict",
+                userId: targetUser.id,
+                tid,
+                attemptedOid: oid,
+              },
+            });
+            return "/access-denied?reason=identity_mismatch";
+          }
+          throw err;
+        }
+
+        await recordAuditLog({
+          action: "STUDENT_IDENTITY_BOUND",
+          targetEmail: email,
+          metadata: {
+            userId: targetUser.id,
+            studentAccountId: boundAccountId,
+            method: "VERIFIED_EMAIL",
+            tid,
+            oid,
+          },
+        });
+
+        const ticket = await createStudentHandoff({
+          kind: "SESSION",
+          studentAccountId: boundAccountId,
+        });
+        return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
+      }
+    }
+  }
+
+  // 3. No pre-verified email match -> redirect to institution-issued activation
+  //    code flow (ZERO access to any student or admin data until verified).
+  const ticket = await createStudentHandoff({
+    kind: "PENDING_ACTIVATION",
+    pendingPayload: { tid, oid, email, name },
+  });
+  return `/api/student/auth/complete?ticket=${encodeURIComponent(ticket)}`;
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: createEntraPrismaAdapter(),
@@ -92,9 +392,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account?.provider !== "microsoft-entra-id") {
         await recordAuditLog({
           action: "LOGIN_DENIED_INVALID_CLAIMS",
-          metadata: { reason: "unsupported_provider", provider: account?.provider ?? null },
+          metadata: {
+            reason: "unsupported_provider",
+            provider: account?.provider ?? null,
+          },
         });
         return "/access-denied?reason=invalid_provider";
+      }
+
+      const portal = await resolveSignInPortal();
+      if (portal === "unknown") {
+        return "/access-denied?reason=invalid_host";
       }
 
       const validation = validateEntraClaims(
@@ -110,6 +418,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               : "LOGIN_DENIED_INVALID_CLAIMS",
           targetEmail: validation.email ?? null,
           metadata: {
+            portal,
             reason: validation.reason,
             detail: validation.detail,
             tid: validation.tid ?? null,
@@ -121,10 +430,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           : "/access-denied?reason=invalid_claims";
       }
 
+      // Route student host authentications strictly through StudentAccount.
+      // Never touches `admins` or creates an `AdminSession`.
+      if (portal === "student") {
+        try {
+          return await handleStudentSignIn(validation.claims);
+        } catch (error) {
+          console.error("[auth] Error during student Entra sign-in:", error);
+          return "/unauthorized?reason=auth_error";
+        }
+      }
+
+      // ── Existing management / faculty flow (preserved intact) ──────
       const { oid, tid, email, name, emailDomainVerified } = validation.claims;
 
       try {
-        // 1. Primary lookup: immutable Entra (tenantId, objectId) pair.
         const boundAdmin = await prisma.admin.findUnique({
           where: {
             entraTenantId_entraOid: { entraTenantId: tid, entraOid: oid },
@@ -151,7 +471,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             data: {
               lastLoginAt: now,
               lastActive: now,
-              // Keep display name fresh without ever touching `role` or `isActive`.
               name: name || boundAdmin.name,
             },
           });
@@ -169,16 +488,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return true;
         }
 
-        // 2. First-time identity binding ONLY for explicitly pre-provisioned,
-        //    unbound accounts (`entraOid IS NULL`) pinned to the exact same tenant
-        //    with a verified domain email. NEVER creates a new admin row.
         if (email && emailDomainVerified) {
           const preprovisioned = await prisma.admin.findUnique({
             where: { email },
           });
 
           if (preprovisioned) {
-            // Never overwrite an already-bound Entra object ID!
             if (preprovisioned.entraOid && preprovisioned.entraOid !== oid) {
               await recordAuditLog({
                 action: "LOGIN_DENIED_INVALID_CLAIMS",
@@ -193,7 +508,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               return "/access-denied?reason=identity_mismatch";
             }
 
-            // Reject if pre-provisioned for a different tenant.
             if (
               preprovisioned.entraTenantId &&
               preprovisioned.entraTenantId.toLowerCase() !== tid
@@ -223,7 +537,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               return "/unauthorized?reason=inactive";
             }
 
-            // Atomic conditional bind prevents TOCTOU race conditions.
             const now = new Date();
             const bound = await prisma.admin.updateMany({
               where: {
@@ -267,7 +580,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           }
         }
 
-        // 3. Unknown account — reject unconditionally (no auto-provisioning).
         await recordAuditLog({
           action: "LOGIN_DENIED_UNKNOWN",
           targetEmail: email,

@@ -40,6 +40,7 @@ interface FormValues {
   role: "STUDENT" | "STAFF";
   leetcodeUsername: string;
   email: string;
+  status: "ACTIVE" | "INACTIVE" | "INVALID_PROFILE";
 }
 
 const BLANK: FormValues = {
@@ -51,21 +52,25 @@ const BLANK: FormValues = {
   role: "STUDENT",
   leetcodeUsername: "",
   email: "",
+  status: "ACTIVE",
 };
 
 export function UserFormDialog({
   open,
   onOpenChange,
   user,
+  defaultRole = "STUDENT",
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Present when editing; omitted when adding. */
   user?: TrackedUserDTO | null;
+  /** Pre-selected role when adding a new user (e.g. "STAFF" from Staff page). */
+  defaultRole?: "STUDENT" | "STAFF";
   onSaved: () => void;
 }) {
-  const [values, setValues] = useState<FormValues>(BLANK);
+  const [values, setValues] = useState<FormValues>({ ...BLANK, role: defaultRole });
   const [saving, setSaving] = useState(false);
   const editing = Boolean(user);
 
@@ -82,10 +87,11 @@ export function UserFormDialog({
             role: user.role,
             leetcodeUsername: user.leetcodeUsername,
             email: user.email ?? "",
+            status: user.status,
           }
-        : BLANK,
+        : { ...BLANK, role: defaultRole },
     );
-  }, [open, user]);
+  }, [open, user, defaultRole]);
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -104,6 +110,7 @@ export function UserFormDialog({
         role: values.role,
         leetcodeUsername: values.leetcodeUsername.trim(),
         email: values.email.trim() || null,
+        ...(editing ? { status: values.status } : {}),
       };
 
       if (editing && user) {
@@ -267,9 +274,28 @@ export function UserFormDialog({
               type="email"
               value={values.email}
               onChange={(event) => set("email", event.target.value)}
-              placeholder="student@vsbcetc.ac.in"
+              placeholder="name@vsbcetc.org"
             />
           </div>
+
+          {editing ? (
+            <div className="space-y-2">
+              <Label htmlFor="userStatus">Status</Label>
+              <Select
+                value={values.status}
+                onValueChange={(next) => set("status", next as FormValues["status"])}
+              >
+                <SelectTrigger id="userStatus">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ACTIVE">Active</SelectItem>
+                  <SelectItem value="INACTIVE">Inactive</SelectItem>
+                  <SelectItem value="INVALID_PROFILE">Invalid Profile</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <DialogFooter className="sm:col-span-2">
             <Button

@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Analytics } from "@vercel/analytics/next";
 
+import { ThemeInitializer } from "@/components/layout/theme-initializer";
 import { APP_NAME, APP_TAGLINE, COLLEGE_NAME } from "@/lib/constants";
 import "./globals.css";
 
@@ -37,17 +38,6 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        {/*
-          Applies the saved theme before first paint. Without this the page
-          renders light and then snaps to dark on hydration.
-        */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("leettrack-theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches)){document.documentElement.classList.add("dark")}}catch(e){}})();`,
-          }}
-        />
-      </head>
       {/*
         Browser extensions (Grammarly, LastPass, and friends) stamp attributes
         onto <body> before React hydrates, which React reports as a mismatch.
@@ -55,6 +45,7 @@ export default function RootLayout({
         mismatches inside the tree still surface normally.
       */}
       <body suppressHydrationWarning className={`${inter.variable} antialiased`}>
+        <ThemeInitializer />
         {children}
         <Toaster
           position="top-right"

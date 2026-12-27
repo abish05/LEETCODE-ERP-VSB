@@ -10,6 +10,8 @@ export interface TrackedUserDTO {
   role: Role;
   leetcodeUsername: string;
   email: string | null;
+  githubUrl?: string | null;
+  linkedinUrl?: string | null;
   status: UserStatus;
   totalSolved: number;
   easySolved: number;

@@ -25,3 +25,9 @@ next-env.d.ts
 backups/
 coverage/
 .env*
+!.env.example
+
+# Data exports and spreadsheets
+*.csv
+*.xlsx
+*.xls

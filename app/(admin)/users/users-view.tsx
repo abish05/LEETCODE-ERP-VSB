@@ -6,11 +6,18 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronsUpDown,
+  Download,
   Eye,
+  FileJson,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
+  Table2,
   Trash2,
   Upload,
   Users,
@@ -18,7 +25,6 @@ import {
 import { toast } from "sonner";
 
 import { useCurrentAdmin } from "@/components/layout/admin-role-context";
-import { ExportMenu } from "@/components/shared/export-menu";
 import {
   EMPTY_FILTERS,
   FilterBar,
@@ -49,6 +55,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -60,11 +67,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { exportCSV, exportExcel, exportJSON, exportPDF } from "@/lib/export";
 import { fetcher, mutateJson, useApi } from "@/lib/hooks";
 import { canWriteData } from "@/lib/roles";
 import type { Paginated, TrackedUserDTO } from "@/lib/types";
 import { buildQuery, formatNumber, timeAgo } from "@/lib/utils";
 
+import {
+  DEFAULT_USER_EXPORT_KEYS,
+  mapUsersToExportRows,
+  UsersExportDialog,
+  type UserExportFormat,
+  type UserExportScope,
+} from "./users-export-dialog";
 import { UserFormDialog } from "./user-form-dialog";
 
 type SortKey =
@@ -87,6 +102,8 @@ export function UsersView() {
   const [dir, setDir] = useState<"asc" | "desc">("desc");
 
   const [formOpen, setFormOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [editing, setEditing] = useState<TrackedUserDTO | null>(null);
   const [deleting, setDeleting] = useState<TrackedUserDTO | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,36 +169,69 @@ export function UsersView() {
     }
   }
 
-  /** Exports respect the active filters but ignore pagination. */
-  async function exportRows() {
+  const rows = data?.rows ?? [];
+
+  const filterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (filters.department && filters.department !== "all") parts.push(filters.department);
+    if (filters.role && filters.role !== "all") parts.push(filters.role);
+    if (filters.year && filters.year !== "all") parts.push(`Year ${filters.year}`);
+    if (filters.section && filters.section !== "all") parts.push(`Sec ${filters.section}`);
+    if (filters.status && filters.status !== "all") parts.push(filters.status);
+    if (filters.search?.trim()) parts.push(`"${filters.search.trim()}"`);
+    return parts.join(" · ");
+  }, [filters]);
+
+  /** Fetches all users (ignoring filters), filtered users, or the current page. */
+  async function fetchUsersForExport(scope: UserExportScope): Promise<TrackedUserDTO[]> {
+    if (scope === "page") return rows;
+    const params =
+      scope === "all"
+        ? { pageSize: "all", sort, dir }
+        : { ...filters, pageSize: "all", sort, dir };
     const all = await fetcher<Paginated<TrackedUserDTO>>(
-      `/api/users${buildQuery({ ...filters, pageSize: "all", sort, dir })}`,
+      `/api/users${buildQuery(params)}`,
     );
-    return all.rows.map((user) => ({
-      "Register No": user.registerNo,
-      Name: user.name,
-      Department: user.department,
-      Year: user.year ?? "—",
-      Section: user.section ?? "—",
-      Role: user.role === "STAFF" ? "Staff" : "Student",
-      "LeetCode ID": user.leetcodeUsername,
-      Total: user.totalSolved,
-      Today: user.todaySolved,
-      Easy: user.easySolved,
-      Medium: user.mediumSolved,
-      Hard: user.hardSolved,
-      Streak: user.currentStreak,
-      "Max Streak": user.maxStreak,
-      Ranking: user.ranking ?? "—",
-      "Contest Rating": user.contestRating ?? "—",
-      Status: user.status,
-      "Last Synced": user.lastSyncedAt
-        ? new Date(user.lastSyncedAt).toLocaleString("en-IN")
-        : "Never",
-    }));
+    return all.rows;
   }
 
-  const rows = data?.rows ?? [];
+  async function quickExport(format: UserExportFormat, scope: UserExportScope = "all") {
+    setExportBusy(true);
+    const toastId = toast.loading(
+      `Preparing ${scope === "all" ? "all users " : ""}${format.toUpperCase()} export…`,
+    );
+    try {
+      const users = await fetchUsersForExport(scope);
+      if (users.length === 0) {
+        toast.error("There is nothing to export with the current selection.", { id: toastId });
+        return;
+      }
+      const exportRows = mapUsersToExportRows(users, DEFAULT_USER_EXPORT_KEYS);
+      const baseName = scope === "all" ? "leettrack-all-users" : "leettrack-users";
+      const subtitle = [
+        `${formatNumber(exportRows.length)} record${exportRows.length === 1 ? "" : "s"}`,
+        scope === "filtered" && filterSummary ? filterSummary : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      if (format === "xlsx") await exportExcel(exportRows, baseName, "All Users");
+      else if (format === "csv") exportCSV(exportRows, baseName);
+      else if (format === "json") exportJSON(exportRows, baseName);
+      else await exportPDF(exportRows, baseName, "Tracked Users", subtitle);
+
+      toast.success(
+        `Exported ${formatNumber(exportRows.length)} user${exportRows.length === 1 ? "" : "s"}.`,
+        { id: toastId },
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The export failed.", { id: toastId });
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  const hasActiveFilters = Boolean(filterSummary);
 
   return (
     <div className="animate-in-up">
@@ -190,13 +240,53 @@ export function UsersView() {
         description="Every student and staff member whose LeetCode profile is tracked."
         actions={
           <>
-            <ExportMenu
-              getRows={exportRows}
-              baseName="leettrack-users"
-              title="Tracked Users"
-              subtitle={`${formatNumber(data?.total ?? 0)} records`}
-              disabled={isLoading}
-            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" disabled={isLoading || exportBusy}>
+                  {exportBusy ? <Loader2 className="animate-spin" /> : <Download />}
+                  Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel>Export all users</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void quickExport("xlsx", "all")}>
+                  <FileSpreadsheet />
+                  All users — Excel (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void quickExport("csv", "all")}>
+                  <Table2 />
+                  All users — CSV (.csv)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void quickExport("pdf", "all")}>
+                  <FileText />
+                  All users — PDF (.pdf)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void quickExport("json", "all")}>
+                  <FileJson />
+                  All users — JSON (.json)
+                </DropdownMenuItem>
+                {hasActiveFilters ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Current filtered view</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => void quickExport("xlsx", "filtered")}>
+                      <FileSpreadsheet />
+                      Filtered — Excel (.xlsx)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void quickExport("csv", "filtered")}>
+                      <Table2 />
+                      Filtered — CSV (.csv)
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setExportOpen(true)}>
+                  <SlidersHorizontal />
+                  Custom export options…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {canWrite ? (
               <>
                 <Button asChild variant="outline" size="sm">
@@ -412,6 +502,17 @@ export function UsersView() {
         onOpenChange={setFormOpen}
         user={editing}
         onSaved={() => mutate()}
+      />
+
+      <UsersExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        totalAll={hasActiveFilters ? null : (data?.total ?? 0)}
+        totalFiltered={data?.total ?? 0}
+        currentPageCount={rows.length}
+        hasActiveFilters={hasActiveFilters}
+        filterSummary={filterSummary}
+        fetchUsers={fetchUsersForExport}
       />
 
       <Dialog

@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { GraduationCap, Target, Flame, BarChart3, Users } from "lucide-react";
+import { GraduationCap, Target, Flame, BarChart3, Pencil, Plus, Users } from "lucide-react";
 
+import { UserFormDialog } from "../../users/user-form-dialog";
 import { DepartmentAnalyticsView } from "../analytics-view";
 import { ExportMenu } from "@/components/shared/export-menu";
 import {
@@ -20,6 +21,7 @@ import {
   TodayCell,
   UserCell,
 } from "@/components/shared/user-cells";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -33,10 +35,12 @@ import { fetcher, useApi } from "@/lib/hooks";
 import type { Paginated, TrackedUserDTO } from "@/lib/types";
 import { average, buildQuery, formatDecimal, formatNumber, timeAgo } from "@/lib/utils";
 
-export function StaffAnalyticsView() {
+export function StaffAnalyticsView({ canEdit = false }: { canEdit?: boolean }) {
   const [filters, setFilters] = useState<FilterState>({ ...EMPTY_FILTERS });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<TrackedUserDTO | null>(null);
 
   const query = useMemo(
     () =>
@@ -78,6 +82,7 @@ export function StaffAnalyticsView() {
       "Staff ID": row.registerNo,
       Name: row.name,
       Department: row.department,
+      Email: row.email ?? "—",
       "LeetCode ID": row.leetcodeUsername,
       Total: row.totalSolved,
       Today: row.todaySolved,
@@ -104,13 +109,26 @@ export function StaffAnalyticsView() {
               student cohort.
             </p>
           </div>
-          <ExportMenu
-            getRows={exportRows}
-            baseName="leettrack-staff"
-            title="Staff Report"
-            subtitle={`${formatNumber(data?.total ?? 0)} staff members`}
-            disabled={isLoading}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit ? (
+              <Button
+                onClick={() => {
+                  setEditingStaff(null);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus className="size-4" />
+                Add Staff
+              </Button>
+            ) : null}
+            <ExportMenu
+              getRows={exportRows}
+              baseName="leettrack-staff"
+              title="Staff Report"
+              subtitle={`${formatNumber(data?.total ?? 0)} staff members`}
+              disabled={isLoading}
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -162,7 +180,7 @@ export function StaffAnalyticsView() {
           {error ? (
             <ErrorState message={error.message} onRetry={() => mutate()} />
           ) : isLoading && rows.length === 0 ? (
-            <LoadingRows cols={7} />
+            <LoadingRows cols={canEdit ? 13 : 12} />
           ) : rows.length === 0 ? (
             <EmptyState
               icon={GraduationCap}
@@ -177,6 +195,7 @@ export function StaffAnalyticsView() {
                     <TableHead>Name</TableHead>
                     <TableHead>LeetCode ID</TableHead>
                     <TableHead>Department</TableHead>
+                    <TableHead>Email</TableHead>
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead className="text-right">Today</TableHead>
                     <TableHead className="text-right">Easy</TableHead>
@@ -185,6 +204,7 @@ export function StaffAnalyticsView() {
                     <TableHead className="text-right">Streak</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Synced</TableHead>
+                    {canEdit ? <TableHead className="text-right">Edit</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -198,6 +218,9 @@ export function StaffAnalyticsView() {
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-sm">
                         {row.department}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                        {row.email ?? "—"}
                       </TableCell>
                       <TableCell className="tabular text-right font-semibold">
                         {formatNumber(row.totalSolved)}
@@ -226,6 +249,21 @@ export function StaffAnalyticsView() {
                       <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                         {timeAgo(row.lastSyncedAt)}
                       </TableCell>
+                      {canEdit ? (
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => {
+                              setEditingStaff(row);
+                              setDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="size-3.5" /> Edit
+                          </Button>
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -256,6 +294,21 @@ export function StaffAnalyticsView() {
             "The same departmental metrics, counting staff members only.",
         }}
       />
+
+      {canEdit ? (
+        <UserFormDialog
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            setDialogOpen(next);
+            if (!next) setEditingStaff(null);
+          }}
+          user={editingStaff}
+          defaultRole="STAFF"
+          onSaved={() => {
+            void mutate();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

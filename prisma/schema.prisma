@@ -65,6 +65,149 @@ enum AuditAction {
   SETTINGS_UPDATED
   AUDIT_ARCHIVED_AND_CLEARED
   DEPARTMENT_CORRECTION_EXECUTED
+  STUDENT_LOGIN_SUCCESS
+  STUDENT_IDENTITY_BOUND
+  STUDENT_ACTIVATION_FAILED
+  STUDENT_ACCOUNT_SUSPENDED
+  STUDENT_ACCOUNT_ACTIVATED
+  STUDENT_IDENTITY_REVOKED
+  STUDENT_ACTIVATION_CODE_ISSUED
+  STUDENT_LOGOUT
+  STUDENT_PROFILE_UPDATED
+  FACULTY_ASSIGNMENT_CREATED
+  FACULTY_ASSIGNMENT_REMOVED
+  GITHUB_CONNECTED
+  GITHUB_DISCONNECTED
+  GITHUB_SYNC_COMPLETED
+  LINKEDIN_UPDATED
+  LINKEDIN_VERIFIED
+  PROJECT_CREATED
+  PROJECT_SUBMITTED
+  PROJECT_REVIEWED
+  DEPLOYMENT_REGISTERED
+  DEPLOYMENT_CHECKED
+  OD_SUBMITTED
+  OD_DECISION_RECORDED
+  OD_WITHDRAWN
+  ACADEMIC_YEAR_UPDATED
+  CLASS_CREATED
+  CLASS_UPDATED
+  CLASS_DEACTIVATED
+  HOD_ASSIGNMENT_CHANGED
+  CLASS_STAFF_ASSIGNMENT_CHANGED
+  CLASS_MEMBERSHIP_CHANGED
+  OD_REASSIGNED
+  BULK_IMPORT_EXECUTED
+  DIRECTORY_SYNC_COMPLETED
+  DIRECTORY_MATCH_APPROVED
+  CERTIFICATE_VERIFIED
+  PLACEMENT_OPPORTUNITY_PUBLISHED
+  ANNOUNCEMENT_PUBLISHED
+  PERMISSION_UPDATED
+  PERMISSION_OVERRIDE_CHANGED
+}
+
+enum PermissionScope {
+  OWN
+  ASSIGNED
+  DEPARTMENT
+  INSTITUTION
+}
+
+enum ClassAssignmentRole {
+  PRIMARY_OD_REVIEWER
+  CO_FACULTY
+}
+
+enum AssignmentTargetType {
+  DEPARTMENT_HOD
+  CLASS_STAFF
+  CLASS_MEMBERSHIP
+}
+
+enum AssignmentEventAction {
+  ASSIGNED
+  REPLACED
+  PROMOTED_PRIMARY
+  DEMOTED_CO_FACULTY
+  DEACTIVATED
+  TRANSFERRED
+  PROMOTED_YEAR
+  OD_REASSIGNED
+}
+
+enum VerificationSource {
+  STUDENT_SUBMITTED
+  API_SOURCED
+  SYSTEM_CHECKED
+  FACULTY_VERIFIED
+}
+
+enum ProjectStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  CHANGES_REQUESTED
+  RESUBMITTED
+  FACULTY_APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum PortfolioVisibility {
+  PRIVATE
+  INSTITUTION_ONLY
+  PUBLIC_APPROVED
+}
+
+enum HostingProvider {
+  VERCEL
+  RENDER
+  NETLIFY
+  AWS
+  OTHER
+}
+
+enum DeploymentState {
+  URL_SUBMITTED
+  URL_REACHABLE
+  REPOSITORY_VERIFIED
+  DEPLOYMENT_VERIFIED
+  FACULTY_APPROVED
+  DEPLOYMENT_DOWN
+}
+
+enum ODStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_STAFF
+  PENDING_HOD
+  PENDING_PRINCIPAL
+  PENDING_SUPER_ADMIN
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ODDecision {
+  APPROVED
+  CHANGES_REQUESTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum StudentAccountStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  SUSPENDED
+  PENDING_REVERIFICATION
+}
+
+enum StudentActivationMethod {
+  VERIFIED_EMAIL
+  ACTIVATION_CODE
+  ADMIN_MANUAL
 }
 
 /// Authorized administrator account (Microsoft Entra ID; no public sign-up).
@@ -89,10 +232,40 @@ model Admin {
   lastLoginAt   DateTime?
   lastActive    DateTime?
 
-  sessions      AdminSession[]
-  auditActors   AuditLog[]     @relation("AuditActor")
-  auditTargets  AuditLog[]     @relation("AuditTarget")
-  auditArchives AuditArchive[] @relation("ArchiveActor")
+  sessions           AdminSession[]
+  auditActors        AuditLog[]                @relation("AuditActor")
+  auditTargets       AuditLog[]                @relation("AuditTarget")
+  auditArchives      AuditArchive[]            @relation("ArchiveActor")
+  issuedCodes        StudentActivationCode[]   @relation("CodeIssuer")
+  assignedStudents   FacultyStudentAssignment[] @relation("FacultyMentor")
+  createdAssignments FacultyStudentAssignment[] @relation("AssignmentCreator")
+  mentoredProjects   StudentProject[]          @relation("ProjectMentor")
+  projectVerifications ProjectVerification[]   @relation("ProjectVerifier")
+  linkedInVerifications StudentLinkedInProfile[] @relation("LinkedInVerifier")
+  odAssigned         ODRequest[]               @relation("ODAssignedStaff")
+  odAssignedHod      ODRequest[]               @relation("ODAssignedHOD")
+  odApprovals        ODApproval[]              @relation("ODApprovalActor")
+  adminNotifications Notification[]            @relation("NotificationAdmin")
+  hodAssignments     DepartmentHODAssignment[] @relation("DepartmentHOD")
+  hodAssignedBy      DepartmentHODAssignment[] @relation("HODAssigner")
+  classAssignments   FacultyClassAssignment[]  @relation("ClassFaculty")
+  classAssignedBy    FacultyClassAssignment[]  @relation("ClassFacultyAssigner")
+  membershipAssigner ClassMembership[]         @relation("MembershipAssigner")
+  directoryRuns      DirectorySyncRun[]        @relation("DirectorySyncTrigger")
+  directoryReviews   DirectoryMatchCandidate[] @relation("DirectoryReviewer")
+  verifiedCerts      StudentCertificate[]      @relation("CertificateVerifier")
+  verifiedAchieves   StudentAchievement[]      @relation("AchievementVerifier")
+  announcements      Announcement[]            @relation("AnnouncementAuthor")
+  campusEvents       CampusEvent[]             @relation("CampusEventAuthor")
+  academicEvents     AcademicEvent[]           @relation("AcademicEventAuthor")
+  learningResources  LearningResource[]        @relation("LearningResourceAuthor")
+  jobOpportunities   JobOpportunity[]          @relation("JobOpportunityAuthor")
+  codingChallenges   CodingChallenge[]         @relation("CodingChallengeAuthor")
+  rolePermUpdates    RolePermission[]          @relation("RolePermissionUpdater")
+  permOverrides      AdminPermissionOverride[] @relation("AdminOverrideTarget")
+  permOverridesGiven AdminPermissionOverride[] @relation("AdminOverrideGranter")
+  permAuditActors    PermissionChangeAudit[]   @relation("PermissionAuditActor")
+  permAuditTargets   PermissionChangeAudit[]   @relation("PermissionAuditTarget")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -186,6 +359,10 @@ model User {
   role             Role       @default(STUDENT)
   leetcodeUsername String     @unique
   email            String?
+  /// Optional student-editable profile metadata (Phase 1).
+  bio              String?
+  githubUrl        String?
+  linkedinUrl      String?
   status           UserStatus @default(ACTIVE)
 
   // Denormalised "latest known" values — keeps list/report queries fast.
@@ -213,8 +390,26 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  snapshots     DailySnapshot[]
-  notifications Notification[]
+  snapshots          DailySnapshot[]
+  notifications      Notification[]
+  studentAccount     StudentAccount?
+  activationCodes    StudentActivationCode[]
+  facultyAssignments FacultyStudentAssignment[]
+  githubConnection   StudentGitHubConnection?
+  linkedInProfile    StudentLinkedInProfile?
+  ownedProjects      StudentProject[]           @relation("ProjectOwner")
+  projectMemberships ProjectMember[]
+  odRequests         ODRequest[]                @relation("ODStudent")
+  odParticipations   ODParticipant[]
+  notificationPrefs  NotificationPreference[]
+  classMemberships   ClassMembership[]
+  codingGoals        CodingGoal[]
+  challengeJoins     CodingChallengeParticipation[]
+  resumes            ResumeDocument[]
+  jobApplications    JobApplication[]
+  certificates       StudentCertificate[]
+  achievements       StudentAchievement[]
+  eventRegistrations EventRegistration[]
 
   @@index([department])
   @@index([role])
@@ -271,32 +466,45 @@ model SyncLog {
 
 /// Result of one bulk Excel/CSV import.
 model ImportLog {
-  id          String   @id @default(cuid())
-  fileName    String
-  totalRows   Int      @default(0)
-  successful  Int      @default(0)
-  duplicates  Int      @default(0)
-  invalid     Int      @default(0)
-  updated     Int      @default(0)
-  errors      Json?
-  createdAt   DateTime @default(now())
+  id              String   @id @default(cuid())
+  fileName        String
+  mode            String   @default("legacy")
+  totalRows       Int      @default(0)
+  successful      Int      @default(0)
+  enriched        Int      @default(0)
+  updated         Int      @default(0)
+  skipped         Int      @default(0)
+  duplicates      Int      @default(0)
+  invalid         Int      @default(0)
+  uploadedById    String?
+  uploadedByEmail String?
+  changedFields   Json?
+  errors          Json?
+  createdAt       DateTime @default(now())
 
   @@index([createdAt])
   @@map("import_logs")
 }
 
 model Notification {
-  id        String           @id @default(cuid())
-  type      NotificationType
-  title     String
-  message   String
-  userId    String?
-  user      User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  read      Boolean          @default(false)
-  createdAt DateTime         @default(now())
+  id               String           @id @default(cuid())
+  type             NotificationType
+  title            String
+  message          String
+  userId           String?
+  user             User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminRecipientId String?
+  adminRecipient   Admin?           @relation("NotificationAdmin", fields: [adminRecipientId], references: [id], onDelete: Cascade)
+  category         String           @default("SYSTEM")
+  read             Boolean          @default(false)
+  dedupeKey        String?          @unique
+  expiresAt        DateTime?
+  createdAt        DateTime         @default(now())
 
   @@index([createdAt])
   @@index([read])
+  @@index([userId, read])
+  @@index([adminRecipientId, read])
   @@map("notifications")
 }
 
@@ -307,4 +515,1076 @@ model Setting {
   updatedAt DateTime @updatedAt
 
   @@map("settings")
+}
+
+/// Phase 1: Student login identity linked 1:1 to canonical `User.id`.
+/// Kept strictly separate from `admins` to eliminate privilege-escalation risk.
+model StudentAccount {
+  id               String                  @id @default(cuid())
+  userId           String                  @unique
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entraTenantId    String?
+  entraOid            String?
+  verifiedEmail       String?
+  entraUpn            String?
+  accountEnabled      Boolean                  @default(true)
+  lastDirectorySyncAt DateTime?
+  status              StudentAccountStatus     @default(PENDING_ACTIVATION)
+  activationMethod StudentActivationMethod?
+  activatedAt      DateTime?
+  lastLoginAt      DateTime?
+  lastActive       DateTime?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  sessions StudentSession[]
+  handoffs StudentAuthHandoff[]
+
+  @@unique([entraTenantId, entraOid])
+  @@index([status])
+  @@index([verifiedEmail])
+  @@map("student_accounts")
+}
+
+/// Server-side session store for students (host-only cookie, SHA-256 hash in DB).
+model StudentSession {
+  id               String         @id @default(cuid())
+  sessionTokenHash String         @unique
+  studentAccountId String
+  studentAccount   StudentAccount @relation(fields: [studentAccountId], references: [id], onDelete: Cascade)
+  expires          DateTime
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentAccountId])
+  @@index([expires])
+  @@map("student_sessions")
+}
+
+/// Single-use, 60-second opaque ticket bridging Auth.js Entra callback
+/// safely to `/api/student/auth/complete` (avoids Set-Cookie races).
+model StudentAuthHandoff {
+  id               String          @id @default(cuid())
+  ticketHash       String          @unique
+  kind             String // "SESSION" | "PENDING_ACTIVATION"
+  studentAccountId String?
+  studentAccount   StudentAccount? @relation(fields: [studentAccountId], references: [id], onDelete: Cascade)
+  pendingPayload   Json?
+  expiresAt        DateTime
+  createdAt        DateTime        @default(now())
+
+  @@index([expiresAt])
+  @@map("student_auth_handoffs")
+}
+
+/// Institution-issued, single-use, expiring activation codes (SHA-256 hashed).
+/// Required fallback while `users.email` is null — never allows registerNo-only claim.
+model StudentActivationCode {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash     String    @unique
+  issuedById   String?
+  issuedBy     Admin?    @relation("CodeIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  expiresAt    DateTime
+  usedAt       DateTime?
+  usedByOid    String?
+  revokedAt    DateTime?
+  attemptCount Int       @default(0)
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+  @@map("student_activation_codes")
+}
+
+/// Phase 1 foundation: links faculty mentors (`Admin`) to assigned students (`User`).
+/// Powers strict assigned-student scoping when `ENFORCE_FACULTY_ASSIGNMENTS=true`.
+model FacultyStudentAssignment {
+  id           String    @id @default(cuid())
+  adminId      String
+  admin        Admin     @relation("FacultyMentor", fields: [adminId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedById String?
+  assignedBy   Admin?    @relation("AssignmentCreator", fields: [assignedById], references: [id], onDelete: SetNull)
+  department   String
+  active       Boolean   @default(true)
+  notes        String?
+  createdAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  @@unique([adminId, userId])
+  @@index([adminId, active])
+  @@index([userId, active])
+  @@index([department])
+  @@map("faculty_student_assignments")
+}
+
+/// Phase 2: GitHub profile URL & optional encrypted minimum-scope OAuth connection.
+model StudentGitHubConnection {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileUrl           String
+  username             String
+  githubUserId         String?   @unique
+  accessTokenEncrypted String?
+  tokenKeyVersion      String?
+  scopes               String?
+  isOAuthConnected     Boolean   @default(false)
+  publicReposCount     Int?
+  followersCount       Int?
+  lastSyncedAt         DateTime?
+  lastSyncError        String?
+  revokedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  repositories GitHubRepository[]
+  syncLogs     GitHubSyncLog[]
+
+  @@index([username])
+  @@index([isOAuthConnected])
+  @@map("student_github_connections")
+}
+
+model GitHubRepository {
+  id            String                  @id @default(cuid())
+  connectionId  String
+  connection    StudentGitHubConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  githubRepoId  String                  @unique
+  name          String
+  fullName      String
+  htmlUrl       String
+  description   String?
+  language      String?
+  stars         Int                     @default(0)
+  forks         Int                     @default(0)
+  defaultBranch String                  @default("main")
+  isPrivate     Boolean                 @default(false)
+  isArchived    Boolean                 @default(false)
+  pushedAt      DateTime?
+  syncedAt      DateTime                @default(now())
+
+  @@index([connectionId])
+  @@index([language])
+  @@map("github_repositories")
+}
+
+model GitHubSyncLog {
+  id           String                  @id @default(cuid())
+  connectionId String
+  connection   StudentGitHubConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  status       SyncStatus
+  reposFetched Int                     @default(0)
+  errorMessage String?
+  startedAt    DateTime                @default(now())
+  finishedAt   DateTime?
+
+  @@index([connectionId, startedAt])
+  @@map("github_sync_logs")
+}
+
+/// Phase 3: Student-entered LinkedIn profile with explicit provenance & consent.
+/// No scraping — optional faculty verification only.
+model StudentLinkedInProfile {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileUrl         String?
+  headline           String?
+  summary            String?
+  skills             Json?
+  education          Json?
+  experience         Json?
+  certifications     Json?
+  achievements       Json?
+  fieldProvenance    Json?
+  consentGivenAt     DateTime?
+  verifiedById       String?
+  verifiedBy         Admin?    @relation("LinkedInVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  verificationNote   String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([verifiedAt])
+  @@map("student_linkedin_profiles")
+}
+
+/// Phase 4: Student projects (individual or team) with mentor review lifecycle.
+model StudentProject {
+  id               String              @id @default(cuid())
+  ownerId          String
+  owner            User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  title            String
+  category         String
+  problemStatement String?
+  useCase          String?
+  targetUsers      String?
+  summary          String
+  techStack        String[]
+  repoUrl          String?
+  deploymentUrl    String?
+  hostingProvider  HostingProvider?
+  isTeam           Boolean             @default(false)
+  mentorId         String?
+  mentor           Admin?              @relation("ProjectMentor", fields: [mentorId], references: [id], onDelete: SetNull)
+  status           ProjectStatus       @default(DRAFT)
+  visibility       PortfolioVisibility @default(INSTITUTION_ONLY)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  submittedAt      DateTime?
+  reviewComment    String?
+  version          Int                 @default(1)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  members       ProjectMember[]
+  revisions     ProjectRevision[]
+  evidence      ProjectEvidence[]
+  deployments   ProjectDeployment[]
+  verifications ProjectVerification[]
+
+  @@index([ownerId])
+  @@index([mentorId, status])
+  @@index([status])
+  @@index([category])
+  @@map("student_projects")
+}
+
+model ProjectMember {
+  id           String         @id @default(cuid())
+  projectId    String
+  project      StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberRole   String         @default("Contributor")
+  contribution String?
+  addedAt      DateTime       @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model ProjectRevision {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version       Int
+  event         String
+  comment       String?
+  snapshot      Json
+  actorUserId   String?
+  actorAdminId  String?
+  createdAt     DateTime       @default(now())
+
+  @@index([projectId, version])
+  @@map("project_revisions")
+}
+
+model ProjectEvidence {
+  id               String         @id @default(cuid())
+  projectId        String
+  project          StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  objectKey        String         @unique
+  originalFileName String
+  mimeType         String
+  sizeBytes        Int
+  uploadedByUserId String
+  createdAt        DateTime       @default(now())
+
+  @@index([projectId])
+  @@map("project_evidence")
+}
+
+model ProjectVerification {
+  id           String             @id @default(cuid())
+  projectId    String
+  project      StudentProject     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dimension    String // "URL_SUBMITTED" | "REPO_FETCHED" | "DEPLOY_REACHABLE" | "DEPLOY_TECH_CHECKED" | "FACULTY_VERIFIED" | "FACULTY_APPROVED"
+  source       VerificationSource
+  verified     Boolean            @default(false)
+  verifiedById String?
+  verifiedBy   Admin?             @relation("ProjectVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  note         String?
+  verifiedAt   DateTime           @default(now())
+
+  @@unique([projectId, dimension])
+  @@index([projectId])
+  @@map("project_verifications")
+}
+
+/// Phase 5: SSRF-safe monitored deployments linked to projects.
+model ProjectDeployment {
+  id                  String          @id @default(cuid())
+  projectId           String
+  project             StudentProject  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  url                 String
+  provider            HostingProvider @default(OTHER)
+  state               DeploymentState @default(URL_SUBMITTED)
+  lastCheckedAt       DateTime?
+  lastStatusCode      Int?
+  lastLatencyMs       Int?
+  safeErrorCategory   String?
+  consecutiveFailures Int             @default(0)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  checks DeploymentHealthCheck[]
+
+  @@index([projectId])
+  @@index([state])
+  @@index([lastCheckedAt])
+  @@map("project_deployments")
+}
+
+model DeploymentHealthCheck {
+  id                String            @id @default(cuid())
+  deploymentId      String
+  deployment        ProjectDeployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  checkedAt         DateTime          @default(now())
+  reachable         Boolean
+  statusCode        Int?
+  latencyMs         Int?
+  safeErrorCategory String?
+
+  @@index([deploymentId, checkedAt])
+  @@map("deployment_health_checks")
+}
+
+/// Phase 6: Sequential OD workflow (Student -> Assigned Staff -> HOD -> Principal).
+model ODRequest {
+  id              String    @id @default(cuid())
+  studentId       String
+  student         User      @relation("ODStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  department      String
+  eventName       String
+  organizer       String
+  category        String
+  purpose         String
+  startAt         DateTime
+  endAt           DateTime
+  venue           String
+  classId         String?
+  class           Class?    @relation(fields: [classId], references: [id], onDelete: SetNull)
+  assignedStaffId String?
+  assignedStaff   Admin?    @relation("ODAssignedStaff", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  assignedHodId   String?
+  assignedHod     Admin?    @relation("ODAssignedHOD", fields: [assignedHodId], references: [id], onDelete: SetNull)
+  status          ODStatus  @default(DRAFT)
+  studentRemarks  String?
+  version         Int       @default(1)
+  submittedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  participants ODParticipant[]
+  approvals    ODApproval[]
+  documents    ODDocument[]
+
+  @@index([studentId, status])
+  @@index([department, status])
+  @@index([classId, status])
+  @@index([assignedStaffId, status])
+  @@index([assignedHodId, status])
+  @@index([status])
+  @@map("od_requests")
+}
+
+model ODParticipant {
+  id          String    @id @default(cuid())
+  odRequestId String
+  odRequest   ODRequest @relation(fields: [odRequestId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([odRequestId, userId])
+  @@map("od_participants")
+}
+
+model ODApproval {
+  id           String     @id @default(cuid())
+  odRequestId  String
+  odRequest    ODRequest  @relation(fields: [odRequestId], references: [id], onDelete: Cascade)
+  stage        String // "SUBMIT" | "STAFF" | "HOD" | "PRINCIPAL" | "WITHDRAW"
+  decision     ODDecision
+  actorAdminId String?
+  actorAdmin   Admin?     @relation("ODApprovalActor", fields: [actorAdminId], references: [id], onDelete: SetNull)
+  actorEmail   String?
+  actorRole    AdminRole?
+  comment      String?
+  createdAt    DateTime   @default(now())
+
+  @@index([odRequestId, createdAt])
+  @@map("od_approvals")
+}
+
+model ODDocument {
+  id               String    @id @default(cuid())
+  odRequestId      String
+  odRequest        ODRequest @relation(fields: [odRequestId], references: [id], onDelete: Cascade)
+  objectKey        String    @unique
+  originalFileName String
+  mimeType         String
+  sizeBytes        Int
+  createdAt        DateTime  @default(now())
+
+  @@index([odRequestId])
+  @@map("od_documents")
+}
+
+/// Phase 7: Notification preferences.
+model NotificationPreference {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, category])
+  @@map("notification_preferences")
+}
+
+/// Configurable academic years (prevents hardcoded year labels).
+model AcademicYear {
+  id        String   @id @default(cuid())
+  label     String   @unique
+  startsOn  DateTime
+  endsOn    DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  classes       Class[]
+  academicTerms AcademicTerm[]
+
+  @@index([isActive])
+  @@map("academic_years")
+}
+
+/// Canonical class registry: AcademicYear + Official Department + Year + Section.
+model Class {
+  id             String       @id @default(cuid())
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  department     String
+  year           Int
+  section        String
+  label          String
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  memberships      ClassMembership[]
+  staffAssignments FacultyClassAssignment[]
+  odRequests       ODRequest[]
+  classSubjects    ClassSubject[]
+
+  @@unique([academicYearId, department, year, section])
+  @@index([department, year, section])
+  @@index([academicYearId, isActive])
+  @@map("classes")
+}
+
+/// Student-to-class membership with full transfer/promotion history.
+model ClassMembership {
+  id            String    @id @default(cuid())
+  classId       String
+  class         Class     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isActive      Boolean   @default(true)
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+  reason        String    @default("INITIAL_RECONCILIATION")
+  assignedById  String?
+  assignedBy    Admin?    @relation("MembershipAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, isActive])
+  @@index([classId, isActive])
+  @@map("class_memberships")
+}
+
+/// HOD-to-department assignment (supports explicit Acting HOD substitutions).
+model DepartmentHODAssignment {
+  id                   String    @id @default(cuid())
+  department           String
+  adminId              String
+  admin                Admin     @relation("DepartmentHOD", fields: [adminId], references: [id], onDelete: Restrict)
+  isActing             Boolean   @default(false)
+  replacesAssignmentId String?
+  isActive             Boolean   @default(true)
+  effectiveFrom        DateTime  @default(now())
+  effectiveTo          DateTime?
+  notes                String?
+  assignedById         String?
+  assignedBy           Admin?    @relation("HODAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([department, isActive])
+  @@index([adminId, isActive])
+  @@map("department_hod_assignments")
+}
+
+/// Staff-to-class assignment with unambiguous primary OD reviewer.
+model FacultyClassAssignment {
+  id             String              @id @default(cuid())
+  classId        String
+  class          Class               @relation(fields: [classId], references: [id], onDelete: Restrict)
+  adminId        String
+  admin          Admin               @relation("ClassFaculty", fields: [adminId], references: [id], onDelete: Restrict)
+  assignmentRole ClassAssignmentRole @default(CO_FACULTY)
+  isActive       Boolean             @default(true)
+  effectiveFrom  DateTime            @default(now())
+  effectiveTo    DateTime?
+  notes          String?
+  assignedById   String?
+  assignedBy     Admin?              @relation("ClassFacultyAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([classId, isActive, assignmentRole])
+  @@index([adminId, isActive])
+  @@map("faculty_class_assignments")
+}
+
+/// Immutable append-only assignment change history.
+model AssignmentHistory {
+  id           String                @id @default(cuid())
+  targetType   AssignmentTargetType
+  action       AssignmentEventAction
+  department   String?
+  classId      String?
+  userId       String?
+  prevAdminId  String?
+  newAdminId   String?
+  actorAdminId String?
+  actorEmail   String?
+  actorRole    AdminRole?
+  reason       String?
+  metadata     Json?
+  createdAt    DateTime              @default(now())
+
+  @@index([targetType, createdAt])
+  @@index([department, createdAt])
+  @@index([classId, createdAt])
+  @@index([newAdminId, createdAt])
+  @@map("assignment_history")
+}
+
+// ── Microsoft 365 Directory Sync ──────────────────────────────────────────
+
+model DirectorySyncRun {
+  id                  String   @id @default(cuid())
+  mode                String   @default("MANUAL") // INITIAL | DELTA | MANUAL
+  status              SyncStatus @default(RUNNING)
+  deltaTokenEncrypted String?
+  usersFetched        Int      @default(0)
+  matchedCount        Int      @default(0)
+  unmatchedCount      Int      @default(0)
+  disabledCount       Int      @default(0)
+  errorMessage        String?
+  triggeredById       String?
+  triggeredBy         Admin?   @relation("DirectorySyncTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
+  startedAt           DateTime @default(now())
+  finishedAt          DateTime?
+
+  candidates DirectoryMatchCandidate[]
+
+  @@index([startedAt])
+  @@map("directory_sync_runs")
+}
+
+model DirectoryMatchCandidate {
+  id               String   @id @default(cuid())
+  runId            String
+  run              DirectorySyncRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  entraTenantId    String
+  entraOid         String
+  upn              String?
+  displayName      String?
+  mail             String?
+  departmentAttr   String?
+  accountEnabled   Boolean  @default(true)
+  matchStatus      String   // AUTO_MATCHED | NEEDS_REVIEW | CONFLICT | UNMATCHED | DISABLED
+  suggestedUserId  String?
+  suggestedAdminId String?
+  matchReason      String?
+  reviewedById     String?
+  reviewedBy       Admin?   @relation("DirectoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  resolution       String?  // APPROVED | REJECTED | IGNORED
+  updatedAt        DateTime @updatedAt
+  createdAt        DateTime @default(now())
+
+  @@unique([entraTenantId, entraOid])
+  @@index([matchStatus])
+  @@map("directory_match_candidates")
+}
+
+// ── Coding Goals & Challenges ─────────────────────────────────────────────
+
+model CodingGoal {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  targetType    String   // TOTAL_SOLVED | WEEKLY_SOLVED | STREAK_DAYS | HARD_SOLVED
+  targetValue   Int
+  baselineValue Int      @default(0)
+  startsOn      DateTime @default(now())
+  endsOn        DateTime
+  status        String   @default("ACTIVE") // ACTIVE | COMPLETED | EXPIRED | CANCELLED
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId, status])
+  @@map("coding_goals")
+}
+
+model CodingChallenge {
+  id           String   @id @default(cuid())
+  title        String
+  description  String
+  scopeType    String   @default("INSTITUTION") // CLASS | DEPARTMENT | INSTITUTION
+  department   String?
+  classId      String?
+  startsAt     DateTime
+  endsAt       DateTime
+  createdById  String?
+  createdBy    Admin?   @relation("CodingChallengeAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  participants CodingChallengeParticipation[]
+
+  @@index([scopeType, department])
+  @@map("coding_challenges")
+}
+
+model CodingChallengeParticipation {
+  id          String          @id @default(cuid())
+  challengeId String
+  challenge   CodingChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score       Int             @default(0)
+  joinedAt    DateTime        @default(now())
+
+  @@unique([challengeId, userId])
+  @@index([userId])
+  @@map("coding_challenge_participations")
+}
+
+// ── Academic Information (no marks/attendance/official results) ───────────
+
+model AcademicTerm {
+  id             String       @id @default(cuid())
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  name           String
+  semesterNumber Int
+  startsOn       DateTime
+  endsOn         DateTime
+  isActive       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  classSubjects  ClassSubject[]
+  academicEvents AcademicEvent[]
+
+  @@unique([academicYearId, semesterNumber])
+  @@index([isActive])
+  @@map("academic_terms")
+}
+
+model Subject {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  name       String
+  department String
+  credits    Int?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  classSubjects ClassSubject[]
+
+  @@index([department])
+  @@map("subjects")
+}
+
+model ClassSubject {
+  id             String       @id @default(cuid())
+  classId        String
+  class          Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  termId         String
+  term           AcademicTerm @relation(fields: [termId], references: [id], onDelete: Cascade)
+  subjectId      String
+  subject        Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  facultyAdminId String?
+  createdAt      DateTime     @default(now())
+
+  timetable TimetableEntry[]
+  resources LearningResource[]
+
+  @@unique([classId, termId, subjectId])
+  @@index([termId])
+  @@map("class_subjects")
+}
+
+model TimetableEntry {
+  id             String       @id @default(cuid())
+  classSubjectId String
+  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  dayOfWeek      Int          // 1 (Mon) .. 7 (Sun)
+  startTime      String
+  endTime        String
+  room           String?
+
+  @@index([classSubjectId, dayOfWeek])
+  @@map("timetable_entries")
+}
+
+model AcademicEvent {
+  id          String        @id @default(cuid())
+  termId      String?
+  term        AcademicTerm? @relation(fields: [termId], references: [id], onDelete: SetNull)
+  department  String?
+  classId     String?
+  title       String
+  category    String        // EXAM | HOLIDAY | DEADLINE | ACADEMIC
+  startsAt    DateTime
+  endsAt      DateTime
+  description String?
+  createdById String?
+  createdBy   Admin?        @relation("AcademicEventAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime      @default(now())
+
+  @@index([startsAt])
+  @@index([department])
+  @@map("academic_events")
+}
+
+model LearningResource {
+  id             String       @id @default(cuid())
+  classSubjectId String
+  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  title          String
+  resourceType   String       // LINK | PDF | SLIDE | NOTE
+  externalUrl    String?
+  objectKey      String?
+  mimeType       String?
+  sizeBytes      Int?
+  uploadedById   String?
+  uploadedBy     Admin?       @relation("LearningResourceAuthor", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+
+  @@index([classSubjectId])
+  @@map("learning_resources")
+}
+
+// ── Placement & Career Management ─────────────────────────────────────────
+
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  websiteUrl  String?
+  industry    String?
+  description String?
+  location    String?
+  createdAt   DateTime @default(now())
+
+  opportunities JobOpportunity[]
+
+  @@index([name])
+  @@map("companies")
+}
+
+model JobOpportunity {
+  id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  title         String
+  kind          String   // PLACEMENT | INTERNSHIP | APPRENTICESHIP
+  description   String
+  ctcOrStipend  String?
+  location      String?
+  applyDeadline DateTime
+  externalUrl   String?
+  status        String   @default("PUBLISHED") // DRAFT | PUBLISHED | CLOSED | ARCHIVED
+  createdById   String?
+  createdBy     Admin?   @relation("JobOpportunityAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  eligibility  OpportunityEligibility?
+  applications JobApplication[]
+
+  @@index([status, applyDeadline])
+  @@map("job_opportunities")
+}
+
+model OpportunityEligibility {
+  id                     String         @id @default(cuid())
+  opportunityId          String         @unique
+  opportunity            JobOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  departments            String[]
+  years                  Int[]
+  minLeetCodeSolved      Int?
+  requireActivePortfolio Boolean        @default(false)
+  notes                  String?
+
+  @@map("opportunity_eligibility")
+}
+
+model ResumeDocument {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label            String
+  version          Int       @default(1)
+  objectKey        String?   @unique
+  externalUrl      String?
+  originalFileName String
+  mimeType         String    @default("application/pdf")
+  sizeBytes        Int       @default(0)
+  sha256Checksum   String?
+  isDefault        Boolean   @default(false)
+  uploadedAt       DateTime  @default(now())
+  deletedAt        DateTime?
+
+  applications JobApplication[]
+
+  @@index([userId, isDefault])
+  @@map("resume_documents")
+}
+
+model JobApplication {
+  id            String          @id @default(cuid())
+  opportunityId String
+  opportunity   JobOpportunity  @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeId      String?
+  resume        ResumeDocument? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  status        String          @default("APPLIED") // APPLIED | SHORTLISTED | INTERVIEWING | OFFERED | REJECTED | WITHDRAWN
+  coverNote     String?
+  appliedAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  interviews InterviewSchedule[]
+
+  @@unique([opportunityId, userId])
+  @@index([userId, status])
+  @@index([opportunityId, status])
+  @@map("job_applications")
+}
+
+model InterviewSchedule {
+  id             String         @id @default(cuid())
+  applicationId  String
+  application    JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  roundName      String
+  scheduledAt    DateTime
+  mode           String         // ONLINE | ONSITE
+  locationOrLink String?
+  outcome        String?
+  notes          String?
+  createdAt      DateTime       @default(now())
+
+  @@index([applicationId, scheduledAt])
+  @@map("interview_schedules")
+}
+
+// ── Certificates & Achievements ───────────────────────────────────────────
+
+model StudentCertificate {
+  id                 String    @id @default(cuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              String
+  issuer             String
+  category           String    // COURSE | INTERNSHIP | HACKATHON | COMPETITION | OTHER
+  issuedOn           DateTime
+  credentialUrl      String?
+  objectKey          String?
+  mimeType           String?
+  sizeBytes          Int?
+  sha256Checksum     String?
+  verificationStatus String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  verifiedById       String?
+  verifiedBy         Admin?    @relation("CertificateVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  verificationNote   String?
+  createdAt          DateTime  @default(now())
+  deletedAt          DateTime?
+
+  @@index([userId, verificationStatus])
+  @@map("student_certificates")
+}
+
+model StudentAchievement {
+  id                 String    @id @default(cuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              String
+  eventName          String
+  position           String?
+  achievedOn         DateTime
+  description        String?
+  proofUrl           String?
+  verificationStatus String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  verifiedById       String?
+  verifiedBy         Admin?    @relation("AchievementVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([userId, achievedOn])
+  @@map("student_achievements")
+}
+
+// ── Campus Events & Announcements ─────────────────────────────────────────
+
+model CampusEvent {
+  id                   String    @id @default(cuid())
+  title                String
+  organizer            String
+  category             String    // WORKSHOP | SYMPOSIUM | HACKATHON | SEMINAR | CLUB
+  scopeType            String    @default("INSTITUTION") // INSTITUTION | DEPARTMENT | CLASS
+  department           String?
+  classId              String?
+  venue                String
+  startsAt             DateTime
+  endsAt               DateTime
+  registrationDeadline DateTime?
+  maxCapacity          Int?
+  status               String    @default("PUBLISHED") // DRAFT | PUBLISHED | CANCELLED | COMPLETED
+  createdById          String?
+  createdBy            Admin?    @relation("CampusEventAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt            DateTime  @default(now())
+
+  registrations EventRegistration[]
+
+  @@index([status, startsAt])
+  @@index([scopeType, department])
+  @@map("campus_events")
+}
+
+model EventRegistration {
+  id           String      @id @default(cuid())
+  eventId      String
+  event        CampusEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       String      @default("REGISTERED") // REGISTERED | CANCELLED | ATTENDED
+  registeredAt DateTime    @default(now())
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_registrations")
+}
+
+model Announcement {
+  id          String    @id @default(cuid())
+  title       String
+  body        String
+  scopeType   String    @default("INSTITUTION") // INSTITUTION | DEPARTMENT | CLASS
+  department  String?
+  classId     String?
+  priority    String    @default("NORMAL") // NORMAL | IMPORTANT | URGENT
+  publishAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  createdById String?
+  createdBy   Admin?    @relation("AnnouncementAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([scopeType, department, publishAt])
+  @@map("announcements")
+}
+
+// ── Custom RBAC Permissions & Strict Data Scope ───────────────────────────
+
+model Permission {
+  id             String          @id @default(cuid())
+  key            String          @unique
+  module         String
+  action         String
+  label          String
+  description    String
+  defaultScope   PermissionScope @default(OWN)
+  isSensitive    Boolean         @default(false)
+  isSystemLocked Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  rolePermissions RolePermission[]
+  overrides       AdminPermissionOverride[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String          @id @default(cuid())
+  role         AdminRole
+  permissionId String
+  permission   Permission      @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  granted      Boolean         @default(false)
+  scope        PermissionScope @default(OWN)
+  updatedById  String?
+  updatedBy    Admin?          @relation("RolePermissionUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([role, permissionId])
+  @@index([role])
+  @@map("role_permissions")
+}
+
+model AdminPermissionOverride {
+  id           String          @id @default(cuid())
+  adminId      String
+  admin        Admin           @relation("AdminOverrideTarget", fields: [adminId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission      @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  granted      Boolean
+  scope        PermissionScope
+  reason       String
+  expiresAt    DateTime?
+  grantedById  String?
+  grantedBy    Admin?          @relation("AdminOverrideGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+  revokedAt    DateTime?
+  createdAt    DateTime        @default(now())
+
+  @@index([adminId, revokedAt])
+  @@index([expiresAt])
+  @@map("admin_permission_overrides")
+}
+
+model PermissionChangeAudit {
+  id            String           @id @default(cuid())
+  actorId       String?
+  actor         Admin?           @relation("PermissionAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail    String?
+  actorRole     AdminRole?
+  targetRole    AdminRole?
+  targetAdminId String?
+  targetAdmin   Admin?           @relation("PermissionAuditTarget", fields: [targetAdminId], references: [id], onDelete: SetNull)
+  permissionKey String
+  previousGrant Boolean?
+  newGrant      Boolean?
+  previousScope PermissionScope?
+  newScope      PermissionScope?
+  reason        String?
+  correlationId String?
+  ipAddress     String?
+  createdAt     DateTime         @default(now())
+
+  @@index([permissionKey, createdAt])
+  @@index([targetRole, createdAt])
+  @@index([createdAt])
+  @@map("permission_change_audits")
 }
