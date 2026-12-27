@@ -1,36 +1,123 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { sanitizeCallbackUrl } from "@/lib/roles";
+import {
+  classifyHost,
+  isSharedPath,
+  isStudentPath,
+  sanitizePortalCallbackUrl,
+} from "@/lib/hosts";
 
-const PUBLIC_PATHS = ["/login", "/unauthorized", "/access-denied"];
-
-function hasSessionCookie(request: NextRequest): boolean {
-  // Check both secure (production HTTPS) and standard (localhost HTTP) names.
+function hasAdminCookie(request: NextRequest): boolean {
   return Boolean(
     request.cookies.get("__Secure-authjs.session-token")?.value ||
       request.cookies.get("authjs.session-token")?.value,
   );
 }
 
+function hasStudentCookie(request: NextRequest): boolean {
+  return Boolean(
+    request.cookies.get("__Secure-lt.student-session")?.value ||
+      request.cookies.get("lt.student-session")?.value,
+  );
+}
+
 /**
- * Next.js 16 Proxy — optimistic gate in front of pages and API routes.
+ * Next.js 16 Proxy — hostname-allowlisted optimistic gate for both portals:
+ *  - Student portal: `students.vsbcetc.org`
+ *  - Management / Faculty portal: `leetcodemonitor.vsbcetc.org`
  *
- * Because Auth.js uses opaque database-backed sessions (not JWTs), full
- * session validity, expiry, `isActive`, and RBAC role checks are performed
- * authoritatively against PostgreSQL inside `requireAuth()`, `requireRole()`,
- * and protected server layouts.
+ * Full session validity, `isActive`/`status`, role, department, and row-level
+ * ownership checks are ALWAYS enforced authoritatively against PostgreSQL in
+ * server layouts and API guards (`requireAuth`, `requireRole`, `requireStudent`).
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const rawHost = request.headers.get("host") || request.headers.get("x-forwarded-host");
+  const { portal, isLocalDev } = classifyHost(rawHost);
 
-  // Always allow public authentication and error pages.
-  // (`/login` checks the real DB session server-side before redirecting to `/dashboard`.)
-  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+  // Reject unapproved hostnames immediately (prevents Host-header spoofing).
+  if (portal === "unknown") {
+    return NextResponse.json({ error: "Unknown host" }, { status: 400 });
+  }
+
+  // Always allow shared auth endpoints & public auth pages.
+  if (isSharedPath(pathname)) {
     return NextResponse.next();
   }
 
-  const hasCookie = hasSessionCookie(request);
+  const studentRoute = isStudentPath(pathname);
+  const studentPublic =
+    pathname === "/student/activate" ||
+    pathname === "/api/student/activate" ||
+    pathname === "/api/student/auth/complete" ||
+    pathname === "/api/student/auth/logout";
 
-  if (!hasCookie) {
+  // ── Production Student Host Isolation (`students.vsbcetc.org`) ───────────
+  if (portal === "student") {
+    if (pathname === "/") {
+      return NextResponse.redirect(new URL("/student/dashboard", request.url));
+    }
+    if (!studentRoute) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Forbidden on student portal host." },
+          { status: 403 },
+        );
+      }
+      return NextResponse.redirect(new URL("/student/dashboard", request.url));
+    }
+    if (studentPublic) {
+      return NextResponse.next();
+    }
+    if (!hasStudentCookie(request)) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Student authentication required." },
+          { status: 401 },
+        );
+      }
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set(
+        "callbackUrl",
+        sanitizePortalCallbackUrl(`${pathname}${search}`, "student"),
+      );
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  // ── Production Management Host Isolation (`leetcodemonitor.vsbcetc.org`) ─
+  if (!isLocalDev && studentRoute) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Forbidden on management portal host." },
+        { status: 403 },
+      );
+    }
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // ── Local dev preview support for `/student/*` on localhost ──────────────
+  if (isLocalDev && studentRoute) {
+    if (studentPublic) return NextResponse.next();
+    if (!hasStudentCookie(request)) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Student authentication required." },
+          { status: 401 },
+        );
+      }
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set(
+        "callbackUrl",
+        sanitizePortalCallbackUrl(`${pathname}${search}`, "student"),
+      );
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  // ── Management / Faculty routes (existing behavior preserved) ────────────
+  if (!hasAdminCookie(request)) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Authentication required. Please sign in again." },
@@ -39,7 +126,7 @@ export function proxy(request: NextRequest) {
     }
 
     const loginUrl = new URL("/login", request.url);
-    const callbackUrl = sanitizeCallbackUrl(`${pathname}${search}`);
+    const callbackUrl = sanitizePortalCallbackUrl(`${pathname}${search}`, "management");
     if (callbackUrl !== "/dashboard") {
       loginUrl.searchParams.set("callbackUrl", callbackUrl);
     }

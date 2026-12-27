@@ -1,0 +1,859 @@
+import type { AdminRole } from "@/lib/roles";
+
+/**
+ * Centralized Custom RBAC Permission Catalog & Strict Data Scope Definitions.
+ * Pure module (zero DB imports) so both client UI, server guards, and unit
+ * tests share the exact same single source of truth.
+ */
+
+export type PermissionScope = "OWN" | "ASSIGNED" | "DEPARTMENT" | "INSTITUTION";
+
+export const PERMISSION_SCOPES: readonly PermissionScope[] = [
+  "OWN",
+  "ASSIGNED",
+  "DEPARTMENT",
+  "INSTITUTION",
+] as const;
+
+export const SCOPE_RANK: Readonly<Record<PermissionScope, number>> = {
+  OWN: 1,
+  ASSIGNED: 2,
+  DEPARTMENT: 3,
+  INSTITUTION: 4,
+};
+
+export const SCOPE_META: Record<
+  PermissionScope,
+  { label: string; shortLabel: string; description: string; badgeVariant: "muted" | "warning" | "navy" | "gold" }
+> = {
+  OWN: {
+    label: "Own Records",
+    shortLabel: "Own",
+    description: "Strictly limited to the actor's own profile and submitted items.",
+    badgeVariant: "muted",
+  },
+  ASSIGNED: {
+    label: "Assigned Classes",
+    shortLabel: "Assigned",
+    description: "Only active classes/students explicitly assigned in the database.",
+    badgeVariant: "warning",
+  },
+  DEPARTMENT: {
+    label: "Assigned Department",
+    shortLabel: "Department",
+    description: "Only records belonging to the HOD's active assigned department.",
+    badgeVariant: "navy",
+  },
+  INSTITUTION: {
+    label: "Institution-wide",
+    shortLabel: "Institution",
+    description: "Visibility or authority across all 7 official departments.",
+    badgeVariant: "gold",
+  },
+};
+
+export interface PermissionDefinition {
+  key: string;
+  module: string;
+  action: string;
+  label: string;
+  description: string;
+  defaultScope: PermissionScope;
+  isSensitive: boolean;
+  /** Cannot be revoked from SUPER_ADMIN to prevent total RBAC lockout. */
+  isSystemLocked?: boolean;
+}
+
+export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
+  // Profile & Directory
+  {
+    key: "profile.read_own",
+    module: "Profile",
+    action: "View",
+    label: "Read own profile",
+    description: "View own authenticated account details.",
+    defaultScope: "OWN",
+    isSensitive: false,
+  },
+  {
+    key: "profile.update_own",
+    module: "Profile",
+    action: "Update",
+    label: "Update own profile",
+    description: "Update permitted personal profile attributes.",
+    defaultScope: "OWN",
+    isSensitive: false,
+  },
+  {
+    key: "students.read",
+    module: "Students",
+    action: "View",
+    label: "View student directory",
+    description: "Read tracked student records within assigned scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "students.create",
+    module: "Students",
+    action: "Create",
+    label: "Create student records",
+    description: "Manually add new canonical student or staff records.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "students.update",
+    module: "Students",
+    action: "Update",
+    label: "Update student records",
+    description: "Edit tracked student or staff academic fields.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "students.delete",
+    module: "Students",
+    action: "Delete",
+    label: "Deactivate or delete students",
+    description: "Remove or deactivate canonical user records.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "students.export",
+    module: "Students",
+    action: "Export",
+    label: "Export student data",
+    description: "Export student lists and profile attributes to CSV/Excel.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: true,
+  },
+
+  // Organization & Assignments
+  {
+    key: "departments.read",
+    module: "Departments & Classes",
+    action: "View",
+    label: "View departments",
+    description: "Inspect the 7 official departments and overview counts.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: false,
+  },
+  {
+    key: "departments.manage",
+    module: "Departments & Classes",
+    action: "Manage",
+    label: "Manage academic years & departments",
+    description: "Configure active academic years and department settings.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "departments.assign_hod",
+    module: "Departments & Classes",
+    action: "Assign",
+    label: "Assign department HODs",
+    description: "Assign or replace the active HOD for each department.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "classes.read",
+    module: "Departments & Classes",
+    action: "View",
+    label: "View classes & memberships",
+    description: "Inspect active classes and enrolled student lists.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "classes.create",
+    module: "Departments & Classes",
+    action: "Create",
+    label: "Create & edit classes",
+    description: "Create classes and manage student class memberships.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "classes.assign_staff",
+    module: "Departments & Classes",
+    action: "Assign",
+    label: "Assign staff to classes",
+    description: "Assign primary OD reviewer and co-staff to classes.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // LeetCode & Analytics
+  {
+    key: "leetcode.read",
+    module: "LeetCode & Analytics",
+    action: "View",
+    label: "View LeetCode analytics",
+    description: "Inspect problem counts, streaks, and daily snapshot history.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "goals.manage",
+    module: "LeetCode & Analytics",
+    action: "Manage",
+    label: "Manage coding goals & challenges",
+    description: "Oversee coding goals and publish institutional challenges.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: false,
+  },
+  {
+    key: "leaderboard.read",
+    module: "LeetCode & Analytics",
+    action: "View",
+    label: "View leaderboard",
+    description: "View LeetCode rankings within permitted scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+
+  // Five-Stage OD Workflow
+  {
+    key: "od_requests.read",
+    module: "OD Workflow",
+    action: "View",
+    label: "Track OD requests",
+    description: "View OD requests and approval trail inside scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "od_requests.review_staff",
+    module: "OD Workflow",
+    action: "Approve",
+    label: "Stage 2 Staff OD review",
+    description: "Approve, reject, or request changes for assigned classes.",
+    defaultScope: "ASSIGNED",
+    isSensitive: true,
+  },
+  {
+    key: "od_requests.review_hod",
+    module: "OD Workflow",
+    action: "Approve",
+    label: "Stage 3 HOD OD review",
+    description: "Approve, reject, or request changes for assigned department.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: true,
+  },
+  {
+    key: "od_requests.review_principal",
+    module: "OD Workflow",
+    action: "Approve",
+    label: "Stage 4 Principal OD review",
+    description: "Perform institution-wide Stage 4 OD approval.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "od_requests.final_approve",
+    module: "OD Workflow",
+    action: "Approve",
+    label: "Stage 5 Final OD approval",
+    description: "Final authoritative approval for campus OD requests.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+    isSystemLocked: true,
+  },
+  {
+    key: "od_requests.reassign",
+    module: "OD Workflow",
+    action: "Assign",
+    label: "Reassign pending OD requests",
+    description: "Explicitly reassign stuck OD requests with audit trail.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // Academics
+  {
+    key: "academics.read",
+    module: "Academics",
+    action: "View",
+    label: "View academic calendar & subjects",
+    description: "View subjects, terms, timetables, and academic events.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "academics.manage",
+    module: "Academics",
+    action: "Manage",
+    label: "Manage subjects & academic events",
+    description: "Create, edit, and delete subjects and academic milestones.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // Projects & GitHub
+  {
+    key: "projects.read",
+    module: "Projects & GitHub",
+    action: "View",
+    label: "View student projects",
+    description: "Inspect submitted projects, deployments, and GitHub stats.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "projects.verify",
+    module: "Projects & GitHub",
+    action: "Verify",
+    label: "Verify student projects & LinkedIn",
+    description: "Review, request changes, approve, or verify student work.",
+    defaultScope: "ASSIGNED",
+    isSensitive: true,
+  },
+
+  // Placements & Resumes
+  {
+    key: "placements.read",
+    module: "Placements",
+    action: "View",
+    label: "View placement drives",
+    description: "View companies, drives, and aggregate application counts.",
+    defaultScope: "INSTITUTION",
+    isSensitive: false,
+  },
+  {
+    key: "placements.manage_opportunities",
+    module: "Placements",
+    action: "Manage",
+    label: "Manage companies & placement drives",
+    description: "Create, edit, and delete recruiting partners and job drives.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "placements.resumes_read",
+    module: "Placements",
+    action: "View",
+    label: "Access student resumes",
+    description: "Download private student resume documents via signed URL.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // Certificates & Achievements
+  {
+    key: "certificates.read",
+    module: "Certificates",
+    action: "View",
+    label: "View student certificates",
+    description: "Inspect uploaded certificates and achievements in scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "certificates.verify",
+    module: "Certificates",
+    action: "Verify",
+    label: "Verify certificates & achievements",
+    description: "Approve or reject submitted student certificates.",
+    defaultScope: "ASSIGNED",
+    isSensitive: true,
+  },
+
+  // Events & Announcements
+  {
+    key: "events.read",
+    module: "Events & Notices",
+    action: "View",
+    label: "View events & announcements",
+    description: "View campus events and published notices.",
+    defaultScope: "INSTITUTION",
+    isSensitive: false,
+  },
+  {
+    key: "events.publish",
+    module: "Events & Notices",
+    action: "Manage",
+    label: "Publish & manage events/notices",
+    description: "Create, edit, and delete campus events and announcements.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // Reports, Imports & Sync
+  {
+    key: "reports.read",
+    module: "Reports & Operations",
+    action: "View",
+    label: "View reports",
+    description: "Access Daily, Split, and Department analytics reports.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "reports.export",
+    module: "Reports & Operations",
+    action: "Export",
+    label: "Export reports",
+    description: "Download CSV/Excel institutional or department reports.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: true,
+  },
+  {
+    key: "imports.execute",
+    module: "Reports & Operations",
+    action: "Create",
+    label: "Execute bulk import",
+    description: "Upload spreadsheets to create or enrich canonical users.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "sync.execute",
+    module: "Reports & Operations",
+    action: "Manage",
+    label: "Trigger LeetCode sync",
+    description: "Start manual LeetCode synchronization jobs.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "directory.sync",
+    module: "Reports & Operations",
+    action: "Manage",
+    label: "Manage M365 directory sync",
+    description: "Review and approve staged Microsoft 365 identity matches.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "notifications.manage",
+    module: "Reports & Operations",
+    action: "Manage",
+    label: "Manage notifications",
+    description: "Create and broadcast administrative notifications.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+
+  // Administration & Security
+  {
+    key: "audit_logs.read",
+    module: "Administration & Security",
+    action: "View",
+    label: "Read audit logs",
+    description: "Inspect security, login, RBAC, and workflow audit trails.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "audit_logs.archive_clear",
+    module: "Administration & Security",
+    action: "Delete",
+    label: "Archive & clear audit history",
+    description: "Archive and purge audit records to durable backup storage.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+    isSystemLocked: true,
+  },
+  {
+    key: "roles.manage",
+    module: "Administration & Security",
+    action: "Manage",
+    label: "Manage administrator accounts & roles",
+    description: "Create, edit, deactivate admins and change assigned roles.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+    isSystemLocked: true,
+  },
+  {
+    key: "permissions.manage",
+    module: "Administration & Security",
+    action: "Manage",
+    label: "Configure role permissions",
+    description: "Modify custom role permissions and strict data scopes.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+    isSystemLocked: true,
+  },
+  {
+    key: "departments.correct",
+    module: "Administration & Security",
+    action: "Manage",
+    label: "Execute department correction",
+    description: "Run register-number branch-code correction transactions.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "system_settings.read",
+    module: "Administration & Security",
+    action: "View",
+    label: "View system settings",
+    description: "Read institutional configuration and sync settings.",
+    defaultScope: "INSTITUTION",
+    isSensitive: false,
+  },
+  {
+    key: "system_settings.manage",
+    module: "Administration & Security",
+    action: "Manage",
+    label: "Manage system settings",
+    description: "Modify global application and backup/restore settings.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+    isSystemLocked: true,
+  },
+] as const;
+
+export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
+
+export const PERMISSION_BY_KEY: ReadonlyMap<string, PermissionDefinition> = new Map(
+  PERMISSION_CATALOG.map((p) => [p.key, p]),
+);
+
+export interface RolePermissionEntry {
+  granted: boolean;
+  scope: PermissionScope;
+}
+
+const g = (scope: PermissionScope): RolePermissionEntry => ({ granted: true, scope });
+const d = (scope: PermissionScope = "OWN"): RolePermissionEntry => ({ granted: false, scope });
+
+/**
+ * Default permission matrix for the 5 admin/faculty roles.
+ * Matches current production RBAC behavior while explicitly denying sensitive
+ * cross-role escalation by default.
+ */
+export const DEFAULT_ROLE_PERMISSIONS: Readonly<
+  Record<AdminRole, Readonly<Record<PermissionKey, RolePermissionEntry>>>
+> = {
+  SUPER_ADMIN: {
+    "profile.read_own": g("INSTITUTION"),
+    "profile.update_own": g("OWN"),
+    "students.read": g("INSTITUTION"),
+    "students.create": g("INSTITUTION"),
+    "students.update": g("INSTITUTION"),
+    "students.delete": g("INSTITUTION"),
+    "students.export": g("INSTITUTION"),
+    "departments.read": g("INSTITUTION"),
+    "departments.manage": g("INSTITUTION"),
+    "departments.assign_hod": g("INSTITUTION"),
+    "classes.read": g("INSTITUTION"),
+    "classes.create": g("INSTITUTION"),
+    "classes.assign_staff": g("INSTITUTION"),
+    "leetcode.read": g("INSTITUTION"),
+    "goals.manage": g("INSTITUTION"),
+    "leaderboard.read": g("INSTITUTION"),
+    "od_requests.read": g("INSTITUTION"),
+    "od_requests.review_staff": g("INSTITUTION"),
+    "od_requests.review_hod": g("INSTITUTION"),
+    "od_requests.review_principal": g("INSTITUTION"),
+    "od_requests.final_approve": g("INSTITUTION"),
+    "od_requests.reassign": g("INSTITUTION"),
+    "academics.read": g("INSTITUTION"),
+    "academics.manage": g("INSTITUTION"),
+    "projects.read": g("INSTITUTION"),
+    "projects.verify": g("INSTITUTION"),
+    "placements.read": g("INSTITUTION"),
+    "placements.manage_opportunities": g("INSTITUTION"),
+    "placements.resumes_read": g("INSTITUTION"),
+    "certificates.read": g("INSTITUTION"),
+    "certificates.verify": g("INSTITUTION"),
+    "events.read": g("INSTITUTION"),
+    "events.publish": g("INSTITUTION"),
+    "reports.read": g("INSTITUTION"),
+    "reports.export": g("INSTITUTION"),
+    "imports.execute": g("INSTITUTION"),
+    "sync.execute": g("INSTITUTION"),
+    "directory.sync": g("INSTITUTION"),
+    "notifications.manage": g("INSTITUTION"),
+    "audit_logs.read": g("INSTITUTION"),
+    "audit_logs.archive_clear": g("INSTITUTION"),
+    "roles.manage": g("INSTITUTION"),
+    "permissions.manage": g("INSTITUTION"),
+    "departments.correct": g("INSTITUTION"),
+    "system_settings.read": g("INSTITUTION"),
+    "system_settings.manage": g("INSTITUTION"),
+  },
+  ADMIN: {
+    "profile.read_own": g("INSTITUTION"),
+    "profile.update_own": g("OWN"),
+    "students.read": g("INSTITUTION"),
+    "students.create": g("INSTITUTION"),
+    "students.update": g("INSTITUTION"),
+    "students.delete": g("INSTITUTION"),
+    "students.export": g("INSTITUTION"),
+    "departments.read": g("INSTITUTION"),
+    "departments.manage": d("INSTITUTION"),
+    "departments.assign_hod": d("INSTITUTION"),
+    "classes.read": g("INSTITUTION"),
+    "classes.create": g("INSTITUTION"),
+    "classes.assign_staff": g("INSTITUTION"),
+    "leetcode.read": g("INSTITUTION"),
+    "goals.manage": g("INSTITUTION"),
+    "leaderboard.read": g("INSTITUTION"),
+    "od_requests.read": g("INSTITUTION"),
+    "od_requests.review_staff": d("ASSIGNED"),
+    "od_requests.review_hod": d("DEPARTMENT"),
+    "od_requests.review_principal": d("INSTITUTION"),
+    "od_requests.final_approve": d("INSTITUTION"),
+    "od_requests.reassign": g("INSTITUTION"),
+    "academics.read": g("INSTITUTION"),
+    "academics.manage": g("INSTITUTION"),
+    "projects.read": g("INSTITUTION"),
+    "projects.verify": d("INSTITUTION"),
+    "placements.read": g("INSTITUTION"),
+    "placements.manage_opportunities": g("INSTITUTION"),
+    "placements.resumes_read": d("INSTITUTION"),
+    "certificates.read": g("INSTITUTION"),
+    "certificates.verify": d("INSTITUTION"),
+    "events.read": g("INSTITUTION"),
+    "events.publish": g("INSTITUTION"),
+    "reports.read": g("INSTITUTION"),
+    "reports.export": g("INSTITUTION"),
+    "imports.execute": g("INSTITUTION"),
+    "sync.execute": g("INSTITUTION"),
+    "directory.sync": d("INSTITUTION"),
+    "notifications.manage": g("INSTITUTION"),
+    "audit_logs.read": g("INSTITUTION"),
+    "audit_logs.archive_clear": d("INSTITUTION"),
+    "roles.manage": d("INSTITUTION"),
+    "permissions.manage": d("INSTITUTION"),
+    "departments.correct": d("INSTITUTION"),
+    "system_settings.read": g("INSTITUTION"),
+    "system_settings.manage": d("INSTITUTION"),
+  },
+  PRINCIPAL: {
+    "profile.read_own": g("OWN"),
+    "profile.update_own": g("OWN"),
+    "students.read": g("INSTITUTION"),
+    "students.create": d("INSTITUTION"),
+    "students.update": d("INSTITUTION"),
+    "students.delete": d("INSTITUTION"),
+    "students.export": d("INSTITUTION"),
+    "departments.read": g("INSTITUTION"),
+    "departments.manage": d("INSTITUTION"),
+    "departments.assign_hod": d("INSTITUTION"),
+    "classes.read": g("INSTITUTION"),
+    "classes.create": d("INSTITUTION"),
+    "classes.assign_staff": d("INSTITUTION"),
+    "leetcode.read": g("INSTITUTION"),
+    "goals.manage": d("INSTITUTION"),
+    "leaderboard.read": g("INSTITUTION"),
+    "od_requests.read": g("INSTITUTION"),
+    "od_requests.review_staff": d("ASSIGNED"),
+    "od_requests.review_hod": d("DEPARTMENT"),
+    "od_requests.review_principal": g("INSTITUTION"),
+    "od_requests.final_approve": d("INSTITUTION"),
+    "od_requests.reassign": d("INSTITUTION"),
+    "academics.read": g("INSTITUTION"),
+    "academics.manage": d("INSTITUTION"),
+    "projects.read": g("INSTITUTION"),
+    "projects.verify": d("INSTITUTION"),
+    "placements.read": g("INSTITUTION"),
+    "placements.manage_opportunities": d("INSTITUTION"),
+    "placements.resumes_read": d("INSTITUTION"),
+    "certificates.read": g("INSTITUTION"),
+    "certificates.verify": d("INSTITUTION"),
+    "events.read": g("INSTITUTION"),
+    "events.publish": d("INSTITUTION"),
+    "reports.read": g("INSTITUTION"),
+    "reports.export": d("INSTITUTION"),
+    "imports.execute": d("INSTITUTION"),
+    "sync.execute": d("INSTITUTION"),
+    "directory.sync": d("INSTITUTION"),
+    "notifications.manage": d("INSTITUTION"),
+    "audit_logs.read": d("INSTITUTION"),
+    "audit_logs.archive_clear": d("INSTITUTION"),
+    "roles.manage": d("INSTITUTION"),
+    "permissions.manage": d("INSTITUTION"),
+    "departments.correct": d("INSTITUTION"),
+    "system_settings.read": d("INSTITUTION"),
+    "system_settings.manage": d("INSTITUTION"),
+  },
+  HOD: {
+    "profile.read_own": g("OWN"),
+    "profile.update_own": g("OWN"),
+    "students.read": g("DEPARTMENT"),
+    "students.create": d("DEPARTMENT"),
+    "students.update": d("DEPARTMENT"),
+    "students.delete": d("DEPARTMENT"),
+    "students.export": g("DEPARTMENT"),
+    "departments.read": g("DEPARTMENT"),
+    "departments.manage": d("DEPARTMENT"),
+    "departments.assign_hod": d("DEPARTMENT"),
+    "classes.read": g("DEPARTMENT"),
+    "classes.create": d("DEPARTMENT"),
+    "classes.assign_staff": d("DEPARTMENT"),
+    "leetcode.read": g("DEPARTMENT"),
+    "goals.manage": g("DEPARTMENT"),
+    "leaderboard.read": g("DEPARTMENT"),
+    "od_requests.read": g("DEPARTMENT"),
+    "od_requests.review_staff": d("ASSIGNED"),
+    "od_requests.review_hod": g("DEPARTMENT"),
+    "od_requests.review_principal": d("INSTITUTION"),
+    "od_requests.final_approve": d("INSTITUTION"),
+    "od_requests.reassign": d("DEPARTMENT"),
+    "academics.read": g("DEPARTMENT"),
+    "academics.manage": d("DEPARTMENT"),
+    "projects.read": g("DEPARTMENT"),
+    "projects.verify": g("DEPARTMENT"),
+    "placements.read": d("INSTITUTION"),
+    "placements.manage_opportunities": d("INSTITUTION"),
+    "placements.resumes_read": d("DEPARTMENT"),
+    "certificates.read": g("DEPARTMENT"),
+    "certificates.verify": g("DEPARTMENT"),
+    "events.read": g("INSTITUTION"),
+    "events.publish": d("DEPARTMENT"),
+    "reports.read": g("DEPARTMENT"),
+    "reports.export": g("DEPARTMENT"),
+    "imports.execute": d("INSTITUTION"),
+    "sync.execute": d("INSTITUTION"),
+    "directory.sync": d("INSTITUTION"),
+    "notifications.manage": d("DEPARTMENT"),
+    "audit_logs.read": d("INSTITUTION"),
+    "audit_logs.archive_clear": d("INSTITUTION"),
+    "roles.manage": d("INSTITUTION"),
+    "permissions.manage": d("INSTITUTION"),
+    "departments.correct": d("INSTITUTION"),
+    "system_settings.read": d("INSTITUTION"),
+    "system_settings.manage": d("INSTITUTION"),
+  },
+  STAFF: {
+    "profile.read_own": g("OWN"),
+    "profile.update_own": g("OWN"),
+    "students.read": g("ASSIGNED"),
+    "students.create": d("ASSIGNED"),
+    "students.update": d("ASSIGNED"),
+    "students.delete": d("ASSIGNED"),
+    "students.export": g("ASSIGNED"),
+    "departments.read": d("DEPARTMENT"),
+    "departments.manage": d("DEPARTMENT"),
+    "departments.assign_hod": d("INSTITUTION"),
+    "classes.read": g("ASSIGNED"),
+    "classes.create": d("ASSIGNED"),
+    "classes.assign_staff": d("INSTITUTION"),
+    "leetcode.read": g("ASSIGNED"),
+    "goals.manage": d("ASSIGNED"),
+    "leaderboard.read": g("ASSIGNED"),
+    "od_requests.read": g("ASSIGNED"),
+    "od_requests.review_staff": g("ASSIGNED"),
+    "od_requests.review_hod": d("DEPARTMENT"),
+    "od_requests.review_principal": d("INSTITUTION"),
+    "od_requests.final_approve": d("INSTITUTION"),
+    "od_requests.reassign": d("ASSIGNED"),
+    "academics.read": g("ASSIGNED"),
+    "academics.manage": d("ASSIGNED"),
+    "projects.read": g("ASSIGNED"),
+    "projects.verify": g("ASSIGNED"),
+    "placements.read": d("INSTITUTION"),
+    "placements.manage_opportunities": d("INSTITUTION"),
+    "placements.resumes_read": d("ASSIGNED"),
+    "certificates.read": g("ASSIGNED"),
+    "certificates.verify": g("ASSIGNED"),
+    "events.read": g("INSTITUTION"),
+    "events.publish": d("ASSIGNED"),
+    "reports.read": g("ASSIGNED"),
+    "reports.export": g("ASSIGNED"),
+    "imports.execute": d("INSTITUTION"),
+    "sync.execute": d("INSTITUTION"),
+    "directory.sync": d("INSTITUTION"),
+    "notifications.manage": d("ASSIGNED"),
+    "audit_logs.read": d("INSTITUTION"),
+    "audit_logs.archive_clear": d("INSTITUTION"),
+    "roles.manage": d("INSTITUTION"),
+    "permissions.manage": d("INSTITUTION"),
+    "departments.correct": d("INSTITUTION"),
+    "system_settings.read": d("INSTITUTION"),
+    "system_settings.manage": d("INSTITUTION"),
+  },
+};
+
+/** Read-only reference matrix for STUDENT (enforced via StudentAccount portal guards). */
+export const STUDENT_REFERENCE_PERMISSIONS: Readonly<Partial<Record<PermissionKey, RolePermissionEntry>>> = {
+  "profile.read_own": g("OWN"),
+  "profile.update_own": g("OWN"),
+  "students.read": g("OWN"),
+  "students.export": g("OWN"),
+  "classes.read": g("OWN"),
+  "leetcode.read": g("OWN"),
+  "goals.manage": g("OWN"),
+  "leaderboard.read": g("INSTITUTION"),
+  "od_requests.read": g("OWN"),
+  "academics.read": g("OWN"),
+  "projects.read": g("OWN"),
+  "placements.read": g("OWN"),
+  "placements.resumes_read": g("OWN"),
+  "certificates.read": g("OWN"),
+  "events.read": g("INSTITUTION"),
+  "reports.read": g("OWN"),
+};
+
+/**
+ * Prevents accidental lockout of SUPER_ADMIN from core recovery/security permissions
+ * and blocks non-SUPER_ADMIN actors from modifying any role permission.
+ */
+export function validateRolePermissionChange(params: {
+  actorRole: AdminRole;
+  targetRole: AdminRole;
+  permissionKey: string;
+  granted: boolean;
+  scope: PermissionScope;
+}): { ok: true; def: PermissionDefinition } | { ok: false; status: 400 | 403; error: string } {
+  if (params.actorRole !== "SUPER_ADMIN") {
+    return {
+      ok: false,
+      status: 403,
+      error: "Only SUPER_ADMIN can configure role permissions.",
+    };
+  }
+
+  const def = PERMISSION_BY_KEY.get(params.permissionKey);
+  if (!def) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unknown permission key "${params.permissionKey}".`,
+    };
+  }
+
+  if (
+    params.targetRole === "SUPER_ADMIN" &&
+    def.isSystemLocked &&
+    (!params.granted || params.scope !== "INSTITUTION")
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Permission "${def.key}" is system-locked for SUPER_ADMIN at INSTITUTION scope to prevent lockout.`,
+    };
+  }
+
+  return { ok: true, def };
+}
+
+/** True when `grantedScope` satisfies or exceeds `requiredScope`. */
+export function scopeCovers(
+  grantedScope: PermissionScope,
+  requiredScope: PermissionScope,
+): boolean {
+  return SCOPE_RANK[grantedScope] >= SCOPE_RANK[requiredScope];
+}
+
+/** True when `env.ENABLE_PERMISSION_OVERRIDES === "true"` (disabled by default). */
+export function arePermissionOverridesEnabled(): boolean {
+  return process.env.ENABLE_PERMISSION_OVERRIDES === "true";
+}
+
+/** Group catalog entries by module preserving declaration order. */
+export function groupCatalogByModule(): Array<{ module: string; permissions: PermissionDefinition[] }> {
+  const map = new Map<string, PermissionDefinition[]>();
+  for (const item of PERMISSION_CATALOG) {
+    const list = map.get(item.module) ?? [];
+    list.push(item);
+    map.set(item.module, list);
+  }
+  return Array.from(map.entries()).map(([module, permissions]) => ({ module, permissions }));
+}

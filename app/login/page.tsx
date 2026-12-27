@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Lock } from "lucide-react";
 
@@ -12,11 +13,16 @@ import {
   COLLEGE_NAME,
 } from "@/lib/constants";
 import { getEntraConfig } from "@/lib/entra-config";
-import { sanitizeCallbackUrl } from "@/lib/roles";
+import {
+  classifyHost,
+  isStudentPath,
+  sanitizePortalCallbackUrl,
+} from "@/lib/hosts";
+import { getCurrentStudent } from "@/lib/student-auth";
 
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Sign in · LeetCode Monitor" };
+export const metadata: Metadata = { title: "Sign in · LeetTrack AI" };
 export const dynamic = "force-dynamic";
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -44,13 +50,23 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; callbackUrl?: string }>;
 }) {
   const params = await searchParams;
-  const callbackUrl = sanitizeCallbackUrl(params.callbackUrl);
+  const h = await headers();
+  const hostInfo = classifyHost(h.get("host") || h.get("x-forwarded-host"));
 
-  // Check authoritative server-side session before redirecting to avoid loops
-  // when a stale or revoked cookie is present.
-  const admin = await getCurrentAdmin();
-  if (admin) {
-    redirect(callbackUrl);
+  const isStudentPortal =
+    hostInfo.portal === "student" ||
+    (hostInfo.isLocalDev && isStudentPath(params.callbackUrl ?? ""));
+
+  const portal: "student" | "management" = isStudentPortal ? "student" : "management";
+  const callbackUrl = sanitizePortalCallbackUrl(params.callbackUrl, portal);
+
+  // Check authoritative server-side session for the active portal only.
+  if (isStudentPortal) {
+    const student = await getCurrentStudent();
+    if (student) redirect(callbackUrl);
+  } else {
+    const admin = await getCurrentAdmin();
+    if (admin) redirect(callbackUrl);
   }
 
   const entraConfig = getEntraConfig();
@@ -76,7 +92,9 @@ export default async function LoginPage({
             <CollegeLogo size={56} priority />
           </span>
           <div className="leading-tight text-white">
-            <p className="text-lg font-bold tracking-tight">LeetCode Monitor</p>
+            <p className="text-lg font-bold tracking-tight">
+              {isStudentPortal ? "Student Portal" : "LeetCode Monitor"}
+            </p>
             <p className="text-sm text-white/65">
               {APP_NAME} · {APP_TAGLINE}
             </p>
@@ -85,20 +103,28 @@ export default async function LoginPage({
 
         <div className="relative max-w-lg text-white">
           <h1 className="text-4xl font-bold leading-[1.15] tracking-tight">
-            Every student&rsquo;s progress,
-            <span className="block text-sky-300">in one daily picture.</span>
+            {isStudentPortal ? (
+              <>
+                Your coding progress,
+                <span className="block text-sky-300">all in one portfolio.</span>
+              </>
+            ) : (
+              <>
+                Every student&rsquo;s progress,
+                <span className="block text-sky-300">in one daily picture.</span>
+              </>
+            )}
           </h1>
           <p className="mt-5 text-[15px] leading-relaxed text-white/75">
-            LeetCode Monitor syncs the public LeetCode profile of every student
-            and staff member daily, builds historical trends, and produces
-            department-wise reports, leaderboards, and split analytics — secured
-            with Microsoft 365 single sign-on.
+            {isStudentPortal
+              ? "Track your LeetCode growth, manage your profile, prepare projects, and follow institutional approvals — secured with Microsoft 365 single sign-on."
+              : "LeetTrack AI syncs public LeetCode profiles daily, delivers department-wise analytics, leaderboards, and faculty tools — secured with Microsoft 365 single sign-on."}
           </p>
 
           <dl className="mt-10 grid grid-cols-3 gap-6 border-t border-white/15 pt-7">
             {[
               ["OIDC", "Entra ID SSO"],
-              ["RBAC", "3 Access Tiers"],
+              [isStudentPortal ? "1:1" : "RBAC", isStudentPortal ? "Verified Link" : "5 Access Roles"],
               ["Audit", "Logged Events"],
             ].map(([value, label]) => (
               <div key={label}>
@@ -130,10 +156,10 @@ export default async function LoginPage({
               <Lock className="size-6" />
             </span>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-              LeetCode Monitor
+              {isStudentPortal ? "Student Portal" : "LeetCode Monitor"}
             </p>
             <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground">
-              Administrator sign-in
+              {isStudentPortal ? "Student sign-in" : "Faculty & Admin sign-in"}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               Sign in with your authorized Microsoft 365 organizational account
@@ -143,6 +169,8 @@ export default async function LoginPage({
 
           <LoginForm
             callbackUrl={callbackUrl}
+            portal={portal}
+            showPortalToggle={hostInfo.isLocalDev}
             initialError={initialError}
             configured={entraConfig.configured}
           />
@@ -152,8 +180,9 @@ export default async function LoginPage({
               Restricted organizational portal
             </p>
             <p className="mt-1">
-              Public registration is disabled. Only pre-authorized administrator
-              accounts approved by a Super Administrator can sign in.
+              {isStudentPortal
+                ? "First-time access requires a verified college email mapping or a one-time activation code issued by your department."
+                : "Public registration is disabled. Only pre-authorized accounts approved by a Super Administrator can sign in."}
             </p>
           </div>
         </div>

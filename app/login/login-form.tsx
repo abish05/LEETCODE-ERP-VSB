@@ -1,13 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 import { signInWithMicrosoft, type LoginState } from "./actions";
 
-/** Official 4-square Microsoft mark. */
 function MicrosoftLogo({ className }: { className?: string }) {
   return (
     <svg
@@ -26,10 +25,14 @@ function MicrosoftLogo({ className }: { className?: string }) {
 
 export function LoginForm({
   callbackUrl = "/dashboard",
+  portal: initialPortal = "management",
+  showPortalToggle = false,
   initialError,
   configured = true,
 }: {
   callbackUrl?: string;
+  portal?: "student" | "management";
+  showPortalToggle?: boolean;
   initialError?: string | null;
   configured?: boolean;
 }) {
@@ -37,12 +40,47 @@ export function LoginForm({
     signInWithMicrosoft,
     {},
   );
+  const [selectedPortal, setSelectedPortal] = useState<"student" | "management">(
+    initialPortal,
+  );
 
   const errorMessage = state.error ?? initialError ?? null;
 
   return (
     <form action={formAction} className="space-y-5">
       <input type="hidden" name="callbackUrl" value={callbackUrl} />
+      <input type="hidden" name="portal" value={selectedPortal} />
+
+      {showPortalToggle ? (
+        <div
+          className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-secondary/40 p-1"
+          role="group"
+          aria-label="Local portal selection"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedPortal("management")}
+            className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+              selectedPortal === "management"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Faculty / Admin
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedPortal("student")}
+            className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+              selectedPortal === "student"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Student Portal
+          </button>
+        </div>
+      ) : null}
 
       {!configured ? (
         <div
@@ -52,7 +90,8 @@ export function LoginForm({
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>
             Microsoft Entra ID credentials are not configured in this
-            environment. Set the required <code className="font-mono text-xs">AUTH_MICROSOFT_ENTRA_ID_*</code>{" "}
+            environment. Set the required{" "}
+            <code className="font-mono text-xs">AUTH_MICROSOFT_ENTRA_ID_*</code>{" "}
             variables to enable sign-in.
           </span>
         </div>

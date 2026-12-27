@@ -1,10 +1,12 @@
 "use server";
 
 import { AuthError } from "next-auth";
+import { cookies, headers } from "next/headers";
 
 import { signIn } from "@/auth";
 import { getEntraConfig } from "@/lib/entra-config";
-import { sanitizeCallbackUrl } from "@/lib/roles";
+import { classifyHost, sanitizePortalCallbackUrl } from "@/lib/hosts";
+import { PORTAL_INTENT_COOKIE } from "@/lib/student-auth";
 
 export interface LoginState {
   error?: string;
@@ -22,15 +24,41 @@ export async function signInWithMicrosoft(
     };
   }
 
-  const redirectTo = sanitizeCallbackUrl(
-    String(formData.get("callbackUrl") ?? "/dashboard"),
+  const h = await headers();
+  const hostInfo = classifyHost(h.get("host") || h.get("x-forwarded-host"));
+  if (hostInfo.portal === "unknown") {
+    return { error: "Unrecognized portal domain." };
+  }
+
+  const requestedPortal =
+    String(formData.get("portal") ?? "") === "student" ? "student" : "management";
+  const effectivePortal = hostInfo.isLocalDev ? requestedPortal : hostInfo.portal;
+
+  // Store dev-only portal hint so localhost can test both portals.
+  // On production hosts, `auth.ts` strictly enforces the allowlisted hostname.
+  if (hostInfo.isLocalDev) {
+    const store = await cookies();
+    if (effectivePortal === "student") {
+      store.set(PORTAL_INTENT_COOKIE, "student", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 10,
+      });
+    } else {
+      store.delete(PORTAL_INTENT_COOKIE);
+    }
+  }
+
+  const redirectTo = sanitizePortalCallbackUrl(
+    String(formData.get("callbackUrl") ?? ""),
+    effectivePortal,
   );
 
   try {
     await signIn("microsoft-entra-id", { redirectTo });
     return {};
   } catch (error) {
-    // Auth.js signals OAuth redirects by throwing NEXT_REDIRECT — let it bubble.
     if (
       typeof error === "object" &&
       error !== null &&
@@ -44,7 +72,7 @@ export async function signInWithMicrosoft(
       if (error.type === "AccessDenied") {
         return {
           error:
-            "Access was denied. Ensure your Microsoft 365 account is authorized for LeetCode Monitor.",
+            "Access was denied. Ensure your Microsoft 365 account is authorized for this portal.",
         };
       }
       return {
