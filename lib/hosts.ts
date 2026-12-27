@@ -53,42 +53,57 @@ export interface HostAllowlistConfig {
   adminHosts: Set<string>;
   studentHosts: Set<string>;
   allowLocalhost: boolean;
+  /** Exact Vercel-assigned Preview hostname (ONLY populated when VERCEL_ENV === "preview"). */
+  previewHost: string;
 }
 
 export function getHostAllowlist(
   env: Record<string, string | undefined> = process.env,
 ): HostAllowlistConfig {
   const isProd = env.NODE_ENV === "production";
+  const isPreview = env.VERCEL_ENV === "preview";
+  const previewHost = isPreview ? normalizeHost(env.VERCEL_URL) : "";
   return {
     adminHosts: parseHostList(env.ALLOWED_ADMIN_HOSTS, DEFAULT_ADMIN_HOSTS),
     studentHosts: parseHostList(env.ALLOWED_STUDENT_HOSTS, DEFAULT_STUDENT_HOSTS),
     allowLocalhost: !isProd || env.ALLOW_LOCALHOST_PORTALS === "true",
+    previewHost,
   };
 }
 
 export function classifyHost(
   rawHost: string | null | undefined,
   config: HostAllowlistConfig = getHostAllowlist(),
-): { portal: PortalKind; hostname: string; isLocalDev: boolean } {
+): {
+  portal: PortalKind;
+  hostname: string;
+  isLocalDev: boolean;
+  isPreviewHost: boolean;
+} {
   const hostname = normalizeHost(rawHost);
   if (!hostname) {
-    return { portal: "unknown", hostname: "", isLocalDev: false };
+    return { portal: "unknown", hostname: "", isLocalDev: false, isPreviewHost: false };
   }
 
   if (config.studentHosts.has(hostname)) {
-    return { portal: "student", hostname, isLocalDev: false };
+    return { portal: "student", hostname, isLocalDev: false, isPreviewHost: false };
   }
 
   if (config.adminHosts.has(hostname)) {
-    return { portal: "management", hostname, isLocalDev: false };
+    return { portal: "management", hostname, isLocalDev: false, isPreviewHost: false };
+  }
+
+  // Exact-match Vercel system preview hostname only — never wildcard, never in Production.
+  if (config.previewHost && hostname === config.previewHost) {
+    return { portal: "management", hostname, isLocalDev: false, isPreviewHost: true };
   }
 
   if (config.allowLocalhost && DEV_HOSTS.includes(hostname)) {
     // In local dev both portals share localhost; caller inspects path/cookie.
-    return { portal: "management", hostname, isLocalDev: true };
+    return { portal: "management", hostname, isLocalDev: true, isPreviewHost: false };
   }
 
-  return { portal: "unknown", hostname, isLocalDev: false };
+  return { portal: "unknown", hostname, isLocalDev: false, isPreviewHost: false };
 }
 
 /** Strict check for student-only path prefixes. */

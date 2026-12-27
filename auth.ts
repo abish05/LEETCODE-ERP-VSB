@@ -100,7 +100,7 @@ async function resolveSignInPortal(): Promise<"student" | "management" | "unknow
   if (info.portal === "unknown") return "unknown";
   if (info.portal === "student") return "student";
 
-  if (info.isLocalDev) {
+  if (info.isLocalDev || info.isPreviewHost) {
     const store = await cookies();
     if (store.get(PORTAL_INTENT_COOKIE)?.value === "student") {
       return "student";

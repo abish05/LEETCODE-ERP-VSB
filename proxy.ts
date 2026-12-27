@@ -32,7 +32,8 @@ function hasStudentCookie(request: NextRequest): boolean {
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const rawHost = request.headers.get("host") || request.headers.get("x-forwarded-host");
-  const { portal, isLocalDev } = classifyHost(rawHost);
+  const { portal, isLocalDev, isPreviewHost } = classifyHost(rawHost);
+  const allowsBothPortals = isLocalDev || isPreviewHost;
 
   // Reject unapproved hostnames immediately (prevents Host-header spoofing).
   if (portal === "unknown") {
@@ -86,7 +87,7 @@ export function proxy(request: NextRequest) {
   }
 
   // ── Production Management Host Isolation (`leetcodemonitor.vsbcetc.org`) ─
-  if (!isLocalDev && studentRoute) {
+  if (!allowsBothPortals && studentRoute) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Forbidden on management portal host." },
@@ -96,8 +97,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
-  // ── Local dev preview support for `/student/*` on localhost ──────────────
-  if (isLocalDev && studentRoute) {
+  // ── Shared-host support for `/student/*` on local dev & exact Vercel Preview ─
+  if (allowsBothPortals && studentRoute) {
     if (studentPublic) return NextResponse.next();
     if (!hasStudentCookie(request)) {
       if (pathname.startsWith("/api/")) {
