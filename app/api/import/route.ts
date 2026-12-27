@@ -2,31 +2,165 @@ import type { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 
 import { badRequest, handleError, ok, requireWriter } from "@/lib/api";
+import { recordAuditLog } from "@/lib/audit";
+import { parseSpreadsheet } from "@/lib/import";
+import {
+  computeUserMergePlan,
+  type ExistingUserSnapshot,
+  type ImportMode,
+} from "@/lib/import-merge";
 import { prisma } from "@/lib/prisma";
-import { parseSpreadsheet, type RowIssue } from "@/lib/import";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_BYTES = 8 * 1024 * 1024; // 8 MB — comfortably over 5,000 rows.
+const MAX_BYTES = 8 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".xlsx", ".xls", ".csv"];
+const TX_CHUNK_SIZE = 200;
+const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const;
 
+const BULK_COLUMN_TYPES = {
+  name: "text",
+  department: "text",
+  year: "text",
+  section: "text",
+  role: '"Role"',
+  leetcodeUsername: "text",
+  email: "text",
+  githubUrl: "text",
+  linkedinUrl: "text",
+} as const;
+
+type BulkColumnKey = keyof typeof BULK_COLUMN_TYPES;
+const ALLOWED_BULK_COLUMNS = Object.keys(BULK_COLUMN_TYPES) as BulkColumnKey[];
+
+/**
+ * Executes updates sharing the same field mask as a single parameterized
+ * PostgreSQL `UPDATE ... FROM (VALUES ...)` statement (1 round-trip per chunk
+ * instead of N sequential round-trips over remote Neon latency).
+ */
+async function executeBulkUserUpdates(
+  tx: Prisma.TransactionClient,
+  items: Array<{
+    existingUserId: string;
+    updateData: Partial<Record<BulkColumnKey, string | null>>;
+  }>,
+): Promise<void> {
+  const groups = new Map<string, { fields: BulkColumnKey[]; rows: typeof items }>();
+
+  for (const item of items) {
+    const fields = ALLOWED_BULK_COLUMNS.filter((f) => f in item.updateData);
+    if (fields.length === 0) continue;
+    const sig = fields.join(",");
+    const group = groups.get(sig) ?? { fields, rows: [] };
+    group.rows.push(item);
+    groups.set(sig, group);
+  }
+
+  for (const { fields, rows } of groups.values()) {
+    const setClauses = fields.map(
+      (field, idx) => Prisma.raw(`"${field}" = v."c${idx}"`),
+    );
+    if (fields.includes("leetcodeUsername")) {
+      setClauses.push(Prisma.raw(`"syncError" = NULL`));
+      setClauses.push(Prisma.raw(`"status" = 'ACTIVE'::"UserStatus"`));
+    }
+    setClauses.push(Prisma.raw(`"updatedAt" = NOW()`));
+
+    const colNames = [
+      Prisma.raw(`"id"`),
+      ...fields.map((_, idx) => Prisma.raw(`"c${idx}"`)),
+    ];
+
+    const valueTuples = rows.map((row) => {
+      const cells = [
+        Prisma.sql`${row.existingUserId}::text`,
+        ...fields.map((field) => {
+          const val = row.updateData[field] ?? null;
+          const cast = BULK_COLUMN_TYPES[field];
+          return Prisma.sql`${val}::${Prisma.raw(cast)}`;
+        }),
+      ];
+      return Prisma.sql`(${Prisma.join(cells)})`;
+    });
+
+    await tx.$executeRaw(
+      Prisma.sql`
+        UPDATE "users" AS u
+        SET ${Prisma.join(setClauses)}
+        FROM (VALUES ${Prisma.join(valueTuples)}) AS v(${Prisma.join(colNames)})
+        WHERE u."id" = v."id"
+      `,
+    );
+  }
+}
+
+function parseMode(form: FormData): ImportMode {
+  const raw = String(form.get("mode") ?? "").trim();
+  if (raw === "add_only" || raw === "fill_missing" || raw === "update_provided") {
+    return raw;
+  }
+  // Backward compatibility with legacy boolean `updateExisting`
+  return form.get("updateExisting") === "true" ? "update_provided" : "fill_missing";
+}
+
+function toSnapshot(
+  u: {
+    id: string;
+    registerNo: string;
+    name: string;
+    department: string;
+    year: string | null;
+    section: string | null;
+    role: "STUDENT" | "STAFF";
+    leetcodeUsername: string;
+    email: string | null;
+    githubUrl: string | null;
+    linkedinUrl: string | null;
+    studentAccount: { verifiedEmail: string | null; entraOid: string | null } | null;
+  },
+): ExistingUserSnapshot {
+  return {
+    id: u.id,
+    registerNo: u.registerNo,
+    name: u.name,
+    department: u.department,
+    year: u.year,
+    section: u.section,
+    role: u.role,
+    leetcodeUsername: u.leetcodeUsername,
+    email: u.email,
+    githubUrl: u.githubUrl,
+    linkedinUrl: u.linkedinUrl,
+    hasBoundStudentEmail: Boolean(
+      u.studentAccount?.entraOid && u.studentAccount?.verifiedEmail,
+    ),
+  };
+}
+
+/**
+ * POST /api/import — Intelligent two-step field-level bulk import.
+ *
+ * Form fields:
+ * - `file`: .xlsx / .xls / .csv (<= 8 MB)
+ * - `action`: "preview" (dry-run, zero DB writes) | "commit" (default)
+ * - `mode`: "add_only" | "fill_missing" | "update_provided"
+ * - `allowSensitiveOverwrite`: "true" | "false" (default false)
+ */
 export async function POST(request: NextRequest) {
-  const { response } = await requireWriter("POST /api/import");
+  const { admin: actor, response } = await requireWriter("POST /api/import");
   if (response) return response;
 
   try {
     const form = await request.formData();
     const file = form.get("file");
-    const updateExisting = form.get("updateExisting") === "true";
+    const action = String(form.get("action") ?? "commit").toLowerCase();
+    const mode = parseMode(form);
+    const allowSensitiveOverwrite = form.get("allowSensitiveOverwrite") === "true";
 
-    if (!(file instanceof File)) {
-      return badRequest("No file was uploaded.");
-    }
-    if (file.size === 0) {
-      return badRequest("The uploaded file is empty.");
-    }
+    if (!(file instanceof File)) return badRequest("No file was uploaded.");
+    if (file.size === 0) return badRequest("The uploaded file is empty.");
     if (file.size > MAX_BYTES) {
       return badRequest(
         `The file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 8 MB.`,
@@ -35,13 +169,13 @@ export async function POST(request: NextRequest) {
 
     const lower = file.name.toLowerCase();
     if (!ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-      return badRequest(
-        "Unsupported file type. Upload an .xlsx, .xls or .csv file.",
-      );
+      return badRequest("Unsupported file type. Upload an .xlsx, .xls or .csv file.");
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const parsed = parseSpreadsheet(buffer, file.name);
+    const parsed = parseSpreadsheet(buffer, file.name, {
+      requireCoreColumns: mode === "add_only",
+    });
 
     if (parsed.missingColumns.length > 0) {
       return badRequest(
@@ -50,158 +184,300 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const issues: RowIssue[] = [...parsed.issues];
-    let created = 0;
-    let updated = 0;
+    const registerNos = parsed.valid.map((r) => r.registerNo);
+    const usernames = parsed.valid
+      .map((r) => r.leetcodeUsername)
+      .filter((u): u is string => Boolean(u));
+    const emails = parsed.valid
+      .map((r) => r.email)
+      .filter((e): e is string => Boolean(e));
 
-    // ── Detect collisions against rows already in the database ───────
-    const registerNos = parsed.valid.map((row) => row.registerNo);
-    const usernames = parsed.valid.map((row) => row.leetcodeUsername);
-
-    const existing = await prisma.user.findMany({
-      where: {
-        OR: [
-          { registerNo: { in: registerNos } },
-          { leetcodeUsername: { in: usernames, mode: "insensitive" } },
-        ],
-      },
-      select: { id: true, registerNo: true, leetcodeUsername: true },
-    });
-
-    const byRegisterNo = new Map(existing.map((row) => [row.registerNo, row]));
-    const byUsername = new Map(
-      existing.map((row) => [row.leetcodeUsername.toLowerCase(), row]),
-    );
-
-    for (const row of parsed.valid) {
-      const matchByRegister = byRegisterNo.get(row.registerNo);
-      const matchByUsername = byUsername.get(row.leetcodeUsername.toLowerCase());
-
-      // The LeetCode handle belongs to a *different* person already — that is
-      // always a conflict, never an update.
-      if (
-        matchByUsername &&
-        (!matchByRegister || matchByUsername.id !== matchByRegister.id)
-      ) {
-        issues.push({
-          rowNumber: row.rowNumber,
-          registerNo: row.registerNo,
-          leetcodeUsername: row.leetcodeUsername,
-          reason: `LeetCode username "${row.leetcodeUsername}" is already assigned to ${matchByUsername.registerNo}`,
-          kind: "duplicate",
-        });
-        continue;
-      }
-
-      if (matchByRegister) {
-        if (!updateExisting) {
-          issues.push({
-            rowNumber: row.rowNumber,
-            registerNo: row.registerNo,
-            leetcodeUsername: row.leetcodeUsername,
-            reason: `Register number ${row.registerNo} already exists`,
-            kind: "duplicate",
-          });
-          continue;
-        }
-
-        try {
-          await prisma.user.update({
-            where: { registerNo: row.registerNo },
-            data: {
-              name: row.name,
-              department: row.department,
-              year: row.year,
-              section: row.section,
-              role: row.role,
-              leetcodeUsername: row.leetcodeUsername,
-              email: row.email,
+    const existingRows =
+      registerNos.length === 0
+        ? []
+        : await prisma.user.findMany({
+            where: {
+              OR: [
+                { registerNo: { in: registerNos } },
+                ...(usernames.length > 0
+                  ? [{ leetcodeUsername: { in: usernames, mode: "insensitive" as const } }]
+                  : []),
+                ...(emails.length > 0
+                  ? [{ email: { in: emails, mode: "insensitive" as const } }]
+                  : []),
+              ],
+            },
+            select: {
+              id: true,
+              registerNo: true,
+              name: true,
+              department: true,
+              year: true,
+              section: true,
+              role: true,
+              leetcodeUsername: true,
+              email: true,
+              githubUrl: true,
+              linkedinUrl: true,
+              studentAccount: {
+                select: { verifiedEmail: true, entraOid: true },
+              },
             },
           });
-          updated++;
-        } catch (error) {
-          issues.push({
-            rowNumber: row.rowNumber,
-            registerNo: row.registerNo,
-            leetcodeUsername: row.leetcodeUsername,
-            reason:
-              error instanceof Prisma.PrismaClientKnownRequestError &&
-              error.code === "P2002"
-                ? "Conflicts with another existing record"
-                : "Could not be updated",
-            kind: "duplicate",
-          });
-        }
-        continue;
-      }
 
+    const existingByRegisterNo = new Map<string, ExistingUserSnapshot>();
+    const existingByUsername = new Map<string, ExistingUserSnapshot>();
+    const existingByEmail = new Map<string, ExistingUserSnapshot>();
+
+    for (const row of existingRows) {
+      const snap = toSnapshot(row);
+      existingByRegisterNo.set(snap.registerNo.toUpperCase(), snap);
+      existingByUsername.set(snap.leetcodeUsername.toLowerCase(), snap);
+      if (snap.email) existingByEmail.set(snap.email.toLowerCase(), snap);
+    }
+
+    const plan = computeUserMergePlan({
+      rows: parsed.valid,
+      existingByRegisterNo,
+      existingByUsername,
+      existingByEmail,
+      mode,
+      allowSensitiveOverwrite,
+      parserIssues: parsed.issues,
+    });
+
+    // ── Dry-run Preview (ZERO database writes) ──────────────────────
+    if (action === "preview") {
+      return ok({
+        action: "preview",
+        mode,
+        allowSensitiveOverwrite,
+        fileName: file.name,
+        totalRows: parsed.totalRows,
+        detectedColumns: parsed.detectedColumns,
+        summary: plan.summary,
+        preview: {
+          toCreate: plan.planned
+            .filter((p) => p.action === "create")
+            .slice(0, 150)
+            .map((p) => ({
+              rowNumber: p.rowNumber,
+              registerNo: p.registerNo,
+              name: p.createData?.name ?? "",
+              department: p.createData?.department ?? "",
+              year: p.createData?.year ?? null,
+              section: p.createData?.section ?? null,
+              role: p.createData?.role ?? "STUDENT",
+              leetcodeUsername: p.createData?.leetcodeUsername ?? "",
+              email: p.createData?.email ?? null,
+            })),
+          toEnrich: plan.planned
+            .filter((p) => p.action === "enrich")
+            .slice(0, 150)
+            .map((p) => ({
+              rowNumber: p.rowNumber,
+              registerNo: p.registerNo,
+              diffs: p.diffs,
+              blockedConflicts: p.blockedConflicts,
+            })),
+          toUpdate: plan.planned
+            .filter((p) => p.action === "update")
+            .slice(0, 150)
+            .map((p) => ({
+              rowNumber: p.rowNumber,
+              registerNo: p.registerNo,
+              diffs: p.diffs,
+              blockedConflicts: p.blockedConflicts,
+            })),
+          conflicts: plan.planned
+            .filter((p) => p.blockedConflicts.length > 0)
+            .slice(0, 150)
+            .map((p) => ({
+              rowNumber: p.rowNumber,
+              registerNo: p.registerNo,
+              action: p.action,
+              blockedConflicts: p.blockedConflicts,
+            })),
+        },
+        issues: plan.issues.slice(0, 300),
+      });
+    }
+
+    // ── Commit inside bounded Prisma transactions ───────────────────
+    const actionable = plan.planned.filter(
+      (p) => p.action === "create" || p.action === "enrich" || p.action === "update",
+    );
+    const issues = [...plan.issues];
+    let created = 0;
+    let enriched = 0;
+    let updated = 0;
+    const skipped = plan.planned.filter((p) => p.action === "skip").length;
+    let failed = 0;
+    const sampleDiffs: Array<{ registerNo: string; action: string; fields: string[] }> = [];
+
+    for (let i = 0; i < actionable.length; i += TX_CHUNK_SIZE) {
+      const chunk = actionable.slice(i, i + TX_CHUNK_SIZE);
+      const creates = chunk.filter((item) => item.action === "create" && item.createData);
+      const updates = chunk.filter(
+        (item): item is typeof item & {
+          existingUserId: string;
+          updateData: Partial<Record<BulkColumnKey, string | null>>;
+        } =>
+          (item.action === "enrich" || item.action === "update") &&
+          Boolean(item.existingUserId) &&
+          Boolean(item.updateData),
+      );
+
+      let txCreated = 0;
+      let txEnriched = 0;
+      let txUpdated = 0;
+      const txDiffs: Array<{ registerNo: string; action: string; fields: string[] }> = [];
       try {
-        await prisma.user.create({
-          data: {
-            registerNo: row.registerNo,
-            name: row.name,
-            department: row.department,
-            year: row.year,
-            section: row.section,
-            role: row.role,
-            leetcodeUsername: row.leetcodeUsername,
-            email: row.email,
-          },
-        });
-        created++;
-        // Guard against two spreadsheet rows racing for the same handle.
-        byUsername.set(row.leetcodeUsername.toLowerCase(), {
-          id: "new",
-          registerNo: row.registerNo,
-          leetcodeUsername: row.leetcodeUsername,
-        });
-      } catch (error) {
-        issues.push({
-          rowNumber: row.rowNumber,
-          registerNo: row.registerNo,
-          leetcodeUsername: row.leetcodeUsername,
-          reason:
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === "P2002"
-              ? "Duplicate register number or LeetCode username"
-              : "Could not be created",
-          kind: "duplicate",
-        });
+        await prisma.$transaction(async (tx) => {
+          if (creates.length > 0) {
+            const res = await tx.user.createMany({
+              data: creates.map((c) => c.createData!),
+            });
+            txCreated = res.count;
+          }
+
+          if (updates.length > 0) {
+            await executeBulkUserUpdates(
+              tx,
+              updates.map((u) => ({
+                existingUserId: u.existingUserId,
+                updateData: u.updateData,
+              })),
+            );
+            for (const item of updates) {
+              if (item.action === "enrich") txEnriched++;
+              else txUpdated++;
+              txDiffs.push({
+                registerNo: item.registerNo,
+                action: item.action,
+                fields: item.diffs.map((d) => d.field),
+              });
+            }
+          }
+        }, TX_OPTIONS);
+        created += txCreated;
+        enriched += txEnriched;
+        updated += txUpdated;
+        for (const d of txDiffs) {
+          if (sampleDiffs.length < 50) sampleDiffs.push(d);
+        }
+      } catch {
+        // Fallback to per-row safe execution inside the failing chunk so one bad row
+        // never aborts valid rows or hides the exact conflict reason.
+        for (const item of chunk) {
+          try {
+            if (item.action === "create" && item.createData) {
+              await prisma.user.create({ data: item.createData });
+              created++;
+            } else if (
+              (item.action === "enrich" || item.action === "update") &&
+              item.existingUserId &&
+              item.updateData
+            ) {
+              const data = { ...item.updateData } as Prisma.UserUpdateInput;
+              if (item.updateData.leetcodeUsername) {
+                data.syncError = null;
+                data.status = "ACTIVE";
+              }
+              await prisma.user.update({
+                where: { id: item.existingUserId },
+                data,
+              });
+              if (item.action === "enrich") enriched++;
+              else updated++;
+            }
+          } catch (rowErr) {
+            failed++;
+            issues.push({
+              rowNumber: item.rowNumber,
+              registerNo: item.registerNo,
+              leetcodeUsername: item.createData?.leetcodeUsername ?? "",
+              reason:
+                rowErr instanceof Prisma.PrismaClientKnownRequestError &&
+                rowErr.code === "P2002"
+                  ? "Conflicts with another existing unique record"
+                  : "Database error while saving row",
+              kind: "duplicate",
+            });
+          }
+        }
       }
     }
 
     const duplicates = issues.filter((issue) => issue.kind === "duplicate").length;
     const invalid = issues.filter((issue) => issue.kind === "invalid").length;
+    const totalFailed = failed + invalid + duplicates;
 
     await prisma.importLog.create({
       data: {
         fileName: file.name,
+        mode,
         totalRows: parsed.totalRows,
         successful: created,
+        enriched,
         updated,
+        skipped,
         duplicates,
         invalid,
+        uploadedById: actor.id,
+        uploadedByEmail: actor.email,
+        changedFields: {
+          changedFieldCounts: plan.summary.changedFieldCounts,
+          allowSensitiveOverwrite,
+          sampleDiffs,
+        } as unknown as Prisma.InputJsonValue,
         errors: issues.slice(0, 500) as unknown as Prisma.InputJsonValue,
       },
     });
 
-    if (created > 0 || updated > 0) {
+    await recordAuditLog({
+      action: "BULK_IMPORT_EXECUTED",
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      metadata: {
+        fileName: file.name,
+        mode,
+        allowSensitiveOverwrite,
+        created,
+        enriched,
+        updated,
+        skipped,
+        duplicates,
+        invalid,
+        failed,
+        changedFieldCounts: plan.summary.changedFieldCounts,
+      },
+    });
+
+    if (created > 0 || enriched > 0 || updated > 0) {
       await prisma.notification.create({
         data: {
           type: "SYSTEM",
           title: "Bulk import completed",
-          message: `${file.name}: ${created} added, ${updated} updated, ${duplicates} duplicate, ${invalid} invalid.`,
+          message: `${file.name} (${mode}): ${created} created, ${enriched} enriched, ${updated} updated, ${skipped} skipped, ${totalFailed} issues.`,
         },
       });
     }
 
     return ok({
+      action: "commit",
+      mode,
       fileName: file.name,
       totalRows: parsed.totalRows,
       created,
+      enriched,
       updated,
+      skipped,
       duplicates,
       invalid,
+      failed: totalFailed,
+      changedFieldCounts: plan.summary.changedFieldCounts,
       issues: issues.slice(0, 300),
       missingColumns: [],
     });
@@ -225,11 +501,15 @@ export async function GET() {
       rows: rows.map((row) => ({
         id: row.id,
         fileName: row.fileName,
+        mode: row.mode,
         totalRows: row.totalRows,
         successful: row.successful,
+        enriched: row.enriched,
         updated: row.updated,
+        skipped: row.skipped,
         duplicates: row.duplicates,
         invalid: row.invalid,
+        uploadedByEmail: row.uploadedByEmail,
         createdAt: row.createdAt.toISOString(),
       })),
     });

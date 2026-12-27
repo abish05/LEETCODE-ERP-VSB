@@ -7,17 +7,23 @@ import {
   resolveOfficialDepartment,
 } from "./departments";
 import { isValidUsername, sanitizeUsername } from "./leetcode";
+import { safeUrlOrNull } from "./student-activation";
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface ParsedRow {
   rowNumber: number;
   registerNo: string;
-  name: string;
-  department: string;
+  name: string | null;
+  department: string | null;
   year: string | null;
   section: string | null;
-  role: Role;
-  leetcodeUsername: string;
+  /** `null` when Role cell is absent/blank so updates preserve existing role. */
+  role: Role | null;
+  leetcodeUsername: string | null;
   email: string | null;
+  githubUrl: string | null;
+  linkedinUrl: string | null;
 }
 
 export interface RowIssue {
@@ -53,8 +59,9 @@ function cell(value: unknown): string {
   return String(value).trim();
 }
 
-function parseRole(value: string): Role {
-  const v = value.toLowerCase();
+function parseRole(value: string): Role | null {
+  const v = value.trim().toLowerCase();
+  if (!v || v === "-" || v === "—") return null;
   if (v.startsWith("staff") || v.startsWith("faculty") || v.startsWith("prof")) {
     return "STAFF";
   }
@@ -91,7 +98,9 @@ function parseSection(value: string): string | null {
 export function parseSpreadsheet(
   buffer: ArrayBuffer | Buffer,
   fileName: string,
+  options?: { requireCoreColumns?: boolean },
 ): ParseResult {
+  const requireCoreColumns = options?.requireCoreColumns ?? true;
   const workbook = XLSX.read(buffer, {
     type: "buffer",
     cellDates: true,
@@ -139,6 +148,8 @@ export function parseSpreadsheet(
     "leetcodeUsername",
     "registerNo",
     "email",
+    "githubUrl",
+    "linkedinUrl",
     "department",
     "year",
     "section",
@@ -209,12 +220,9 @@ export function parseSpreadsheet(
     detectedColumns[field] = meta.headerName;
   }
 
-  const required: (keyof typeof IMPORT_COLUMNS)[] = [
-    "registerNo",
-    "name",
-    "department",
-    "leetcodeUsername",
-  ];
+  const required: (keyof typeof IMPORT_COLUMNS)[] = requireCoreColumns
+    ? ["registerNo", "name", "department", "leetcodeUsername"]
+    : ["registerNo"];
   const missingColumns = required
     .filter((field) => !bestHeaderMap.has(field))
     .map((field) => {
@@ -279,25 +287,25 @@ export function parseSpreadsheet(
       reject("Register number is empty");
       continue;
     }
-    if (!name) {
+    if (requireCoreColumns && !name) {
       reject("Name is empty");
       continue;
     }
-    if (!rawDepartment) {
+    if (requireCoreColumns && !rawDepartment) {
       reject("Department is empty");
       continue;
     }
-    if (!canonicalDepartment) {
+    if (rawDepartment && !canonicalDepartment) {
       reject(
         `Unknown department "${rawDepartment}". Allowed values: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}`,
       );
       continue;
     }
-    if (!rawUsername) {
+    if (requireCoreColumns && !rawUsername) {
       reject("LeetCode username is empty");
       continue;
     }
-    if (!isValidUsername(leetcodeUsername)) {
+    if (rawUsername && !isValidUsername(leetcodeUsername)) {
       reject(
         `"${rawUsername}" is not a valid LeetCode username (letters, digits, . _ - only)`,
       );
@@ -311,30 +319,53 @@ export function parseSpreadsheet(
       );
       continue;
     }
-    const usernameKey = leetcodeUsername.toLowerCase();
-    if (seenUsernames.has(usernameKey)) {
-      reject(
-        `LeetCode username "${leetcodeUsername}" appears more than once in this file`,
-        "duplicate",
-      );
-      continue;
+    if (rawUsername) {
+      const usernameKey = leetcodeUsername.toLowerCase();
+      if (seenUsernames.has(usernameKey)) {
+        reject(
+          `LeetCode username "${leetcodeUsername}" appears more than once in this file`,
+          "duplicate",
+        );
+        continue;
+      }
+      seenUsernames.add(usernameKey);
     }
 
     seenRegisterNos.add(registerNo);
-    seenUsernames.add(usernameKey);
 
     const role = parseRole(get(row, "role"));
+    const rawEmail = get(row, "email").trim().toLowerCase();
+    if (rawEmail && !SIMPLE_EMAIL_REGEX.test(rawEmail)) {
+      reject(`Invalid email address "${rawEmail}"`);
+      continue;
+    }
+
+    const rawGithub = get(row, "githubUrl").trim();
+    const githubUrl = rawGithub ? safeUrlOrNull(rawGithub) : null;
+    if (rawGithub && !githubUrl) {
+      reject(`Invalid GitHub URL "${rawGithub}"`);
+      continue;
+    }
+
+    const rawLinkedin = get(row, "linkedinUrl").trim();
+    const linkedinUrl = rawLinkedin ? safeUrlOrNull(rawLinkedin) : null;
+    if (rawLinkedin && !linkedinUrl) {
+      reject(`Invalid LinkedIn URL "${rawLinkedin}"`);
+      continue;
+    }
 
     valid.push({
       rowNumber,
       registerNo,
-      name,
-      department,
+      name: name || null,
+      department: rawDepartment ? department : null,
       year: role === "STAFF" ? null : parseYear(get(row, "year")),
       section: role === "STAFF" ? null : parseSection(get(row, "section")),
       role,
-      leetcodeUsername,
-      email: get(row, "email") || null,
+      leetcodeUsername: rawUsername ? leetcodeUsername : null,
+      email: rawEmail || null,
+      githubUrl,
+      linkedinUrl,
     });
   }
 
@@ -348,44 +379,56 @@ export function parseSpreadsheet(
   };
 }
 
-/** Builds the downloadable starter template with a few example rows. */
+/** Builds the downloadable starter template with sample rows and an Instructions sheet. */
 export function buildTemplateWorkbook(): Buffer {
   const sample = [
     {
-      "Register No": "23CS001",
+      "Register No": "723723104001",
       Name: "Abish A",
       Department: "CSE",
       Year: "4",
       Section: "A",
       Role: "Student",
       "LeetCode Username": "abish05",
+      Email: "723723104001@vsbcetc.org",
+      "GitHub URL": "https://github.com/abish05",
+      "LinkedIn URL": "https://www.linkedin.com/in/abish05",
     },
     {
-      "Register No": "23CS002",
+      "Register No": "723724205012",
       Name: "Arun K",
-      Department: "CSE",
-      Year: "4",
-      Section: "A",
+      Department: "IT",
+      Year: "2",
+      Section: "B",
       Role: "Student",
-      "LeetCode Username": "arun123",
+      "LeetCode Username": "arun_codes",
+      Email: "723724205012@vsbcetc.org",
+      "GitHub URL": "",
+      "LinkedIn URL": "",
     },
     {
-      "Register No": "23EC010",
+      "Register No": "723724106045",
       Name: "Priya S",
       Department: "ECE",
       Year: "3",
-      Section: "B",
+      Section: "E",
       Role: "Student",
-      "LeetCode Username": "priya_codes",
+      "LeetCode Username": "priya_ec",
+      Email: "",
+      "GitHub URL": "",
+      "LinkedIn URL": "",
     },
     {
-      "Register No": "STA001",
+      "Register No": "1001",
       Name: "Dr. Kumar",
       Department: "CSE",
       Year: "-",
       Section: "-",
       Role: "Staff",
       "LeetCode Username": "drkumar",
+      Email: "kumar@vsbcetc.org",
+      "GitHub URL": "",
+      "LinkedIn URL": "",
     },
   ];
 
@@ -393,17 +436,35 @@ export function buildTemplateWorkbook(): Buffer {
     header: [...IMPORT_TEMPLATE_HEADERS],
   });
   sheet["!cols"] = [
-    { wch: 14 },
+    { wch: 16 },
     { wch: 24 },
     { wch: 14 },
     { wch: 8 },
     { wch: 10 },
     { wch: 10 },
     { wch: 22 },
+    { wch: 28 },
+    { wch: 30 },
+    { wch: 34 },
   ];
+
+  const instructions = XLSX.utils.json_to_sheet([
+    { Field: "Register No", Required: "Yes", Notes: "Unique student register number or staff ID (e.g. 723723104001 or 1001)." },
+    { Field: "Name", Required: "Yes", Notes: "Full name of the student or staff member." },
+    { Field: "Department", Required: "Yes", Notes: `Official codes only: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.` },
+    { Field: "Year", Required: "Optional", Notes: "1–4 (or I–IV) for students; leave blank or '-' for staff." },
+    { Field: "Section", Required: "Optional", Notes: "Section (A, B, C, D, E, etc.) for students; blank or '-' for staff." },
+    { Field: "Role", Required: "Optional", Notes: "Student or Staff (defaults to Student)." },
+    { Field: "LeetCode Username", Required: "Yes", Notes: "LeetCode handle or full leetcode.com/u/<username> URL." },
+    { Field: "Email", Required: "Optional", Notes: "Microsoft 365 institutional email (enables email-based portal linking)." },
+    { Field: "GitHub URL", Required: "Optional", Notes: "Full https://github.com/<username> profile URL." },
+    { Field: "LinkedIn URL", Required: "Optional", Notes: "Full https://www.linkedin.com/in/<handle> profile URL." },
+  ]);
+  instructions["!cols"] = [{ wch: 20 }, { wch: 12 }, { wch: 68 }];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, "Users");
+  XLSX.utils.book_append_sheet(workbook, instructions, "Instructions");
 
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }

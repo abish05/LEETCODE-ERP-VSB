@@ -26,7 +26,7 @@ export const ZERO_BUCKET = { id: "b0", label: "0 (Not Started)", min: 0, max: 0 
 export const DEPARTMENTS = OFFICIAL_DEPARTMENT_CODES;
 
 export const YEARS = ["1", "2", "3", "4"] as const;
-export const SECTIONS = ["A", "B", "C", "D"] as const;
+export const SECTIONS = ["A", "B", "C", "D", "E"] as const;
 
 export const DIFFICULTY_COLORS = {
   easy: "#00b8a3",
@@ -112,7 +112,23 @@ export const IMPORT_COLUMNS = {
     "lc handle",
     "lc",
   ],
-  email: ["email id", "email", "mail id", "mail", "e-mail", "student email"],
+  email: [
+    "email id",
+    "email",
+    "mail id",
+    "mail",
+    "e-mail",
+    "student email",
+    "staff email",
+    "college email",
+    "official email",
+    "institutional email",
+    "microsoft 365 email",
+    "microsoft email",
+    "m365 email",
+  ],
+  githubUrl: ["github url", "github link", "github profile", "github id", "github"],
+  linkedinUrl: ["linkedin url", "linkedin link", "linkedin profile", "linkedin"],
 } as const;
 
 export const IMPORT_TEMPLATE_HEADERS = [
@@ -123,4 +139,7 @@ export const IMPORT_TEMPLATE_HEADERS = [
   "Section",
   "Role",
   "LeetCode Username",
+  "Email",
+  "GitHub URL",
+  "LinkedIn URL",
 ] as const;

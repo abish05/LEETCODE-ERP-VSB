@@ -1,0 +1,61 @@
+name: GitHub Profile Sync
+
+# Runs twice daily at 03:00 and 15:00 UTC (08:30 and 20:30 IST).
+# Uses official GitHub REST API only; does NOT run database migrations.
+on:
+  schedule:
+    - cron: "0 3,15 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Sync only the N stalest GitHub connections (default 50)"
+        required: false
+        type: string
+        default: "50"
+      dryRun:
+        description: "Fetch and report without writing to the database"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: leettrack-github-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-github:
+    name: Sync GitHub metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Run GitHub sync worker
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL || secrets.DATABASE_URL }}
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_API_TOKEN }}
+          TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.limit }}" ]; then
+            ARGS="$ARGS --limit ${{ inputs.limit }}"
+          fi
+          if [ "${{ inputs.dryRun }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          npm run sync:github -- $ARGS
