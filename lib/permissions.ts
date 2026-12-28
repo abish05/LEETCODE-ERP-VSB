@@ -64,7 +64,7 @@ export interface PermissionDefinition {
   isSystemLocked?: boolean;
 }
 
-export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
+export const PERMISSION_CATALOG = [
   // Profile & Directory
   {
     key: "profile.read_own",
@@ -809,7 +809,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     defaultScope: "INSTITUTION",
     isSensitive: true,
   },
-] as const;
+] as const satisfies readonly PermissionDefinition[];
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
 

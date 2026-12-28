@@ -111,6 +111,8 @@ enum AuditAction {
   DOCUMENT_VERIFIED
   DOCUMENT_REJECTED
   DOCUMENT_RECONCILED
+  PLACEMENT_OFFER_RECORDED
+  ACCREDITATION_REPORT_GENERATED
 }
 
 enum PermissionScope {
@@ -292,6 +294,7 @@ model Admin {
   grievanceUpdates           GrievanceUpdate[]          @relation("GrievanceUpdateAuthor")
   documentsUploaded          DocumentAsset[]            @relation("DocumentUploader")
   documentsVerified          DocumentAsset[]            @relation("DocumentVerifier")
+  offersRecorded             PlacementOffer[]           @relation("OfferRecorder")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -448,6 +451,7 @@ model User {
   transportAllocations  TransportAllocation[]
   grievances            Grievance[]
   documentRequests      DocumentRequest[]
+  placementOffers       PlacementOffer[]
 
   @@index([department])
   @@index([role])
@@ -1344,6 +1348,7 @@ model Company {
   createdAt   DateTime @default(now())
 
   opportunities JobOpportunity[]
+  offers        PlacementOffer[]
 
   @@index([name])
   @@map("companies")
@@ -1422,6 +1427,7 @@ model JobApplication {
   updatedAt     DateTime        @updatedAt
 
   interviews InterviewSchedule[]
+  offer      PlacementOffer?
 
   @@unique([opportunityId, userId])
   @@index([userId, status])
@@ -2647,4 +2653,60 @@ model DocumentAccessLog {
   @@index([documentId, createdAt])
   @@index([allowed, createdAt])
   @@map("document_access_log")
+}
+
+// ── Placement offers (M7) ─────────────────────────────────────────────────
+
+enum OfferStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  WITHDRAWN_BY_COMPANY
+  JOINED
+}
+
+/// An offer actually made to a student.
+///
+/// Separate from JobApplication.status because a student may hold several
+/// offers at once, each with its own package and joining date, and because an
+/// accreditation return needs the offer as a record in its own right.
+model PlacementOffer {
+  id            String         @id @default(cuid())
+  applicationId String
+  application   JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId     String
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  /// Annual package in rupees. Null when the company has not disclosed it;
+  /// a null is excluded from statistics rather than counted as zero.
+  ctcAnnual      Float?
+  /// Monthly stipend for an internship offer, in rupees.
+  stipendMonthly Float?
+  role           String?
+  location       String?
+
+  status      OfferStatus @default(OFFERED)
+  offeredOn   DateTime
+  respondByOn DateTime?
+  respondedAt DateTime?
+  joiningDate DateTime?
+
+  /// Which academic year this offer counts toward in a placement return.
+  placementYear String?
+
+  /// Offer letter, stored through the document service.
+  offerLetterId String?
+
+  recordedById String?
+  recordedBy   Admin?   @relation("OfferRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([applicationId])
+  @@index([userId, status])
+  @@index([placementYear, status])
+  @@index([companyId])
+  @@map("placement_offers")
 }

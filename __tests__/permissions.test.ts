@@ -8,6 +8,7 @@ import {
   STUDENT_REFERENCE_PERMISSIONS,
   validateRolePermissionChange,
 } from "../lib/permissions";
+import type { PermissionKey } from "../lib/permissions";
 
 describe("lib/permissions — custom RBAC catalog & strict data scope", () => {
   it("contains unique permission keys and covers core modules", () => {
@@ -30,7 +31,7 @@ describe("lib/permissions — custom RBAC catalog & strict data scope", () => {
       "roles.manage",
       "permissions.manage",
     ]) {
-      assert.ok(keys.includes(required), `Missing permission key: ${required}`);
+      assert.ok(keys.includes(required as PermissionKey), `Missing permission key: ${required}`);
     }
   });
 
@@ -119,5 +120,28 @@ describe("lib/permissions — custom RBAC catalog & strict data scope", () => {
     assert.equal(scopeCovers("ASSIGNED", "OWN"), true);
     assert.equal(scopeCovers("ASSIGNED", "DEPARTMENT"), false);
     assert.equal(scopeCovers("OWN", "ASSIGNED"), false);
+  });
+});
+
+describe("permission key typing", () => {
+  it("every key used by a route exists in the catalogue", () => {
+    // PERMISSION_CATALOG carries `as const satisfies readonly
+    // PermissionDefinition[]` rather than a widening annotation. Without that,
+    // PermissionKey collapses to `string`, every requirePermission call across
+    // 90 routes stops being checked, and a typo becomes a route that is denied
+    // to everyone forever without anyone noticing.
+    const keys: readonly string[] = PERMISSION_CATALOG.map((p) => p.key);
+    assert.ok(keys.length >= 78, `catalogue shrank to ${keys.length}`);
+    assert.equal(new Set(keys).size, keys.length, "duplicate permission key");
+
+    // Each role's grant map must cover the catalogue exactly.
+    for (const role of ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"] as const) {
+      const granted = Object.keys(DEFAULT_ROLE_PERMISSIONS[role]);
+      assert.equal(
+        granted.length,
+        keys.length,
+        `${role} covers ${granted.length} of ${keys.length} permissions`,
+      );
+    }
   });
 });

@@ -70,7 +70,7 @@ export async function syncPermissionCatalog(force = false): Promise<void> {
         description: def.description,
         defaultScope: def.defaultScope,
         isSensitive: def.isSensitive,
-        isSystemLocked: Boolean(def.isSystemLocked),
+        isSystemLocked: "isSystemLocked" in def && def.isSystemLocked === true,
       },
       update: {
         module: def.module,
@@ -78,7 +78,7 @@ export async function syncPermissionCatalog(force = false): Promise<void> {
         label: def.label,
         description: def.description,
         isSensitive: def.isSensitive,
-        isSystemLocked: Boolean(def.isSystemLocked),
+        isSystemLocked: "isSystemLocked" in def && def.isSystemLocked === true,
       },
     });
   }
