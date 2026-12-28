@@ -15,6 +15,7 @@ import {
   summarizeCohort,
 } from "../lib/attendance-calc";
 import { buildPublicationPlan } from "../lib/attendance-publish";
+import { pickMostSpecific } from "../lib/attendance-policy";
 import {
   applyPermissionOverrides,
   OS_OFFICE_ATTENDANCE_BUNDLE,
@@ -356,5 +357,43 @@ describe("OS Office attendance bundle (K.1–K.3, K.11)", () => {
     );
     assert.equal(merged.get("attendance.sync_execute")?.granted, false);
     assert.equal(merged.get("attendance.publish")?.granted, false);
+  });
+});
+
+describe("attendance policy resolution (M3)", () => {
+  const base = { effectiveFrom: new Date("2026-06-01"), version: 1 };
+
+  it("prefers department+year over department over institution-wide", () => {
+    const rows = [
+      { ...base, name: "institution", department: null, year: null },
+      { ...base, name: "cse", department: "CSE", year: null },
+      { ...base, name: "cse-y3", department: "CSE", year: "3" },
+    ];
+    assert.equal(pickMostSpecific(rows, "CSE", "3")?.name, "cse-y3");
+    assert.equal(pickMostSpecific(rows, "CSE", "1")?.name, "cse");
+    assert.equal(pickMostSpecific(rows, "ECE", "3")?.name, "institution");
+  });
+
+  it("ignores policies scoped to a different cohort", () => {
+    const rows = [{ ...base, name: "ece-only", department: "ECE", year: null }];
+    assert.equal(pickMostSpecific(rows, "CSE", "3"), null);
+  });
+
+  it("breaks ties on the later effective date, then the higher version", () => {
+    const rows = [
+      { name: "old", department: "CSE", year: null, effectiveFrom: new Date("2026-01-01"), version: 9 },
+      { name: "new", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 1 },
+    ];
+    assert.equal(pickMostSpecific(rows, "CSE", null)?.name, "new");
+
+    const sameDate = [
+      { name: "v1", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 1 },
+      { name: "v2", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 2 },
+    ];
+    assert.equal(pickMostSpecific(sameDate, "CSE", null)?.name, "v2");
+  });
+
+  it("returns nothing when no policy has been approved at all", () => {
+    assert.equal(pickMostSpecific([], "CSE", "3"), null);
   });
 });

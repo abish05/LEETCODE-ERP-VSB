@@ -35,7 +35,12 @@ interface ReportResponse {
   from: string;
   to: string;
   department: string | null;
-  policy: { shortagePercent: number; approvedOdCountsPresent: boolean };
+  policy: {
+    shortagePercent: number;
+    approvedOdCountsPresent: boolean;
+    isOfficial: boolean;
+    source: { id: string; name: string; version: number } | null;
+  };
   lastPublishedAt: string | null;
   averagePercentage: number | null;
   shortageCount: number;
@@ -111,6 +116,22 @@ export function AttendanceView({ title, description }: { title: string; descript
         <p className="mb-4 flex items-center gap-2 text-xs text-muted-foreground">
           <Clock className="size-3.5" />
           Last published {formatDateTime(data.lastPublishedAt)}
+        </p>
+      ) : null}
+
+      {data && !data.policy.isOfficial ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/8 px-4 py-2.5 text-sm">
+          <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+          <span className="text-amber-800 dark:text-amber-200">
+            <strong>Provisional figures.</strong> No attendance policy has been
+            approved yet, so these percentages use a default {data.policy.shortagePercent}%
+            threshold. Do not issue this as an official shortage list.
+          </span>
+        </div>
+      ) : data?.policy.source ? (
+        <p className="mb-4 text-xs text-muted-foreground">
+          Policy: {data.policy.source.name} (v{data.policy.source.version}) ·
+          minimum {data.policy.shortagePercent}%
         </p>
       ) : null}
 

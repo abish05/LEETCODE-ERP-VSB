@@ -24,7 +24,13 @@ interface Summary {
 interface Response {
   month: string;
   lastUpdatedAt: string | null;
-  policy: { shortagePercent: number; approvedOdCountsPresent: boolean; note: string };
+  policy: {
+    shortagePercent: number;
+    approvedOdCountsPresent: boolean;
+    isOfficial: boolean;
+    note: string;
+  };
+  shortageWarningSuppressed?: boolean;
   monthSummary: Summary;
   yearSummary: Summary;
   shortageWarning: boolean;
@@ -90,7 +96,7 @@ export default function StudentAttendancePage() {
             </p>
           )}
 
-          {data.shortageWarning ? (
+          {data.shortageWarning && !data.shortageWarningSuppressed ? (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-sm">
               <AlertTriangle className="size-4 shrink-0 text-destructive" />
               <span className="text-destructive">

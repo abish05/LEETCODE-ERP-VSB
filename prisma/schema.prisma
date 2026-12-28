@@ -232,43 +232,48 @@ model Admin {
   lastLoginAt   DateTime?
   lastActive    DateTime?
 
-  sessions                 AdminSession[]
-  auditActors              AuditLog[]                 @relation("AuditActor")
-  auditTargets             AuditLog[]                 @relation("AuditTarget")
-  auditArchives            AuditArchive[]             @relation("ArchiveActor")
-  issuedCodes              StudentActivationCode[]    @relation("CodeIssuer")
-  assignedStudents         FacultyStudentAssignment[] @relation("FacultyMentor")
-  createdAssignments       FacultyStudentAssignment[] @relation("AssignmentCreator")
-  mentoredProjects         StudentProject[]           @relation("ProjectMentor")
-  projectVerifications     ProjectVerification[]      @relation("ProjectVerifier")
-  linkedInVerifications    StudentLinkedInProfile[]   @relation("LinkedInVerifier")
-  odAssigned               ODRequest[]                @relation("ODAssignedStaff")
-  odAssignedHod            ODRequest[]                @relation("ODAssignedHOD")
-  odApprovals              ODApproval[]               @relation("ODApprovalActor")
-  adminNotifications       Notification[]             @relation("NotificationAdmin")
-  hodAssignments           DepartmentHODAssignment[]  @relation("DepartmentHOD")
-  hodAssignedBy            DepartmentHODAssignment[]  @relation("HODAssigner")
-  classAssignments         FacultyClassAssignment[]   @relation("ClassFaculty")
-  classAssignedBy          FacultyClassAssignment[]   @relation("ClassFacultyAssigner")
-  membershipAssigner       ClassMembership[]          @relation("MembershipAssigner")
-  directoryRuns            DirectorySyncRun[]         @relation("DirectorySyncTrigger")
-  directoryReviews         DirectoryMatchCandidate[]  @relation("DirectoryReviewer")
-  verifiedCerts            StudentCertificate[]       @relation("CertificateVerifier")
-  verifiedAchieves         StudentAchievement[]       @relation("AchievementVerifier")
-  announcements            Announcement[]             @relation("AnnouncementAuthor")
-  campusEvents             CampusEvent[]              @relation("CampusEventAuthor")
-  academicEvents           AcademicEvent[]            @relation("AcademicEventAuthor")
-  learningResources        LearningResource[]         @relation("LearningResourceAuthor")
-  jobOpportunities         JobOpportunity[]           @relation("JobOpportunityAuthor")
-  codingChallenges         CodingChallenge[]          @relation("CodingChallengeAuthor")
-  rolePermUpdates          RolePermission[]           @relation("RolePermissionUpdater")
-  permOverrides            AdminPermissionOverride[]  @relation("AdminOverrideTarget")
-  permOverridesGiven       AdminPermissionOverride[]  @relation("AdminOverrideGranter")
-  permAuditActors          PermissionChangeAudit[]    @relation("PermissionAuditActor")
-  permAuditTargets         PermissionChangeAudit[]    @relation("PermissionAuditTarget")
-  attendanceSyncsRequested AttendanceSyncJob[]        @relation("AttendanceSyncRequester")
-  attendanceMappingEdits   AttendanceStatusMapping[]  @relation("AttendanceMappingUpdater")
-  attendanceDeviceEdits    AttendanceDevice[]         @relation("AttendanceDeviceUpdater")
+  sessions                   AdminSession[]
+  auditActors                AuditLog[]                 @relation("AuditActor")
+  auditTargets               AuditLog[]                 @relation("AuditTarget")
+  auditArchives              AuditArchive[]             @relation("ArchiveActor")
+  issuedCodes                StudentActivationCode[]    @relation("CodeIssuer")
+  assignedStudents           FacultyStudentAssignment[] @relation("FacultyMentor")
+  createdAssignments         FacultyStudentAssignment[] @relation("AssignmentCreator")
+  mentoredProjects           StudentProject[]           @relation("ProjectMentor")
+  projectVerifications       ProjectVerification[]      @relation("ProjectVerifier")
+  linkedInVerifications      StudentLinkedInProfile[]   @relation("LinkedInVerifier")
+  odAssigned                 ODRequest[]                @relation("ODAssignedStaff")
+  odAssignedHod              ODRequest[]                @relation("ODAssignedHOD")
+  odApprovals                ODApproval[]               @relation("ODApprovalActor")
+  adminNotifications         Notification[]             @relation("NotificationAdmin")
+  hodAssignments             DepartmentHODAssignment[]  @relation("DepartmentHOD")
+  hodAssignedBy              DepartmentHODAssignment[]  @relation("HODAssigner")
+  classAssignments           FacultyClassAssignment[]   @relation("ClassFaculty")
+  classAssignedBy            FacultyClassAssignment[]   @relation("ClassFacultyAssigner")
+  membershipAssigner         ClassMembership[]          @relation("MembershipAssigner")
+  directoryRuns              DirectorySyncRun[]         @relation("DirectorySyncTrigger")
+  directoryReviews           DirectoryMatchCandidate[]  @relation("DirectoryReviewer")
+  verifiedCerts              StudentCertificate[]       @relation("CertificateVerifier")
+  verifiedAchieves           StudentAchievement[]       @relation("AchievementVerifier")
+  announcements              Announcement[]             @relation("AnnouncementAuthor")
+  campusEvents               CampusEvent[]              @relation("CampusEventAuthor")
+  academicEvents             AcademicEvent[]            @relation("AcademicEventAuthor")
+  learningResources          LearningResource[]         @relation("LearningResourceAuthor")
+  jobOpportunities           JobOpportunity[]           @relation("JobOpportunityAuthor")
+  codingChallenges           CodingChallenge[]          @relation("CodingChallengeAuthor")
+  rolePermUpdates            RolePermission[]           @relation("RolePermissionUpdater")
+  permOverrides              AdminPermissionOverride[]  @relation("AdminOverrideTarget")
+  permOverridesGiven         AdminPermissionOverride[]  @relation("AdminOverrideGranter")
+  permAuditActors            PermissionChangeAudit[]    @relation("PermissionAuditActor")
+  permAuditTargets           PermissionChangeAudit[]    @relation("PermissionAuditTarget")
+  attendanceSyncsRequested   AttendanceSyncJob[]        @relation("AttendanceSyncRequester")
+  attendanceMappingEdits     AttendanceStatusMapping[]  @relation("AttendanceMappingUpdater")
+  attendanceDeviceEdits      AttendanceDevice[]         @relation("AttendanceDeviceUpdater")
+  staffProfile               StaffProfile?              @relation("StaffProfileAccount")
+  staffProfilesCreated       StaffProfile[]             @relation("StaffProfileCreator")
+  regulationsApproved        AcademicRegulation[]       @relation("RegulationApprover")
+  attendancePoliciesApproved AttendancePolicy[]         @relation("AttendancePolicyApprover")
+  attendancePoliciesCreated  AttendancePolicy[]         @relation("AttendancePolicyCreator")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -1813,4 +1818,137 @@ model AttendanceDevice {
 
   @@index([isActive, lastSeenAt])
   @@map("attendance_devices")
+}
+
+// ── Staff master & academic governance (M2 / M3) ──────────────────────────
+
+enum StaffCategory {
+  TEACHING
+  NON_TEACHING
+  ADMINISTRATIVE
+  TECHNICAL
+  SUPPORT
+}
+
+enum PolicyStatus {
+  DRAFT
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+}
+
+/// Human-resources record for a staff member.
+/// Deliberately separate from `Admin`, which is a login identity: a faculty
+/// member exists for workload and accreditation purposes whether or not they
+/// currently hold an account.
+model StaffProfile {
+  id             String        @id @default(cuid())
+  employeeCode   String        @unique
+  fullName       String
+  department     String
+  category       StaffCategory @default(TEACHING)
+  designation    String?
+  qualification  String?
+  specialization String?
+  email          String?
+  phone          String?
+  dateOfJoining  DateTime?
+  dateOfLeaving  DateTime?
+  isActive       Boolean       @default(true)
+
+  /// Optional link to a login account. Null for staff who never sign in.
+  adminId String? @unique
+  admin   Admin?  @relation("StaffProfileAccount", fields: [adminId], references: [id], onDelete: SetNull)
+
+  createdById String?
+  createdBy   Admin?   @relation("StaffProfileCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([department, isActive])
+  @@index([category, isActive])
+  @@map("staff_profiles")
+}
+
+/// A university regulation (e.g. R2021) under which a cohort studies.
+/// Grade bands and credit rules live here as data — never hardcoded, because
+/// they differ by regulation and are set by the university, not by this system.
+model AcademicRegulation {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  description String?
+  /// Admission years this regulation governs, inclusive.
+  fromYear    Int
+  toYear      Int?
+  status      PolicyStatus @default(DRAFT)
+
+  /// Grade bands as supplied by the university, e.g.
+  /// [{ "grade": "O", "min": 91, "max": 100, "point": 10 }, ...].
+  /// Null until the official bands are provided; results stay unpublishable.
+  gradeBands Json?
+  /// Minimum credits required, when defined by the regulation.
+  minCredits Int?
+
+  approvedById String?
+  approvedBy   Admin?    @relation("RegulationApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt   DateTime?
+
+  policies  AttendancePolicy[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([status, fromYear])
+  @@map("academic_regulations")
+}
+
+/// Versioned, date-effective attendance rules.
+///
+/// Exists so that "75%" is an institutional decision recorded with an approver,
+/// not a constant in the codebase. Superseding creates a new version and keeps
+/// the old one, so a past report can always be explained.
+model AttendancePolicy {
+  id           String              @id @default(cuid())
+  regulationId String?
+  regulation   AcademicRegulation? @relation(fields: [regulationId], references: [id], onDelete: SetNull)
+
+  name    String
+  version Int          @default(1)
+  status  PolicyStatus @default(DRAFT)
+
+  /// Scope: null department/year means "applies to everyone not overridden".
+  department String?
+  year       String?
+
+  minimumPercent            Float    @default(75)
+  /// Normalized statuses counted as attended.
+  presentStatuses           String[]
+  /// Normalized statuses that make a day count toward the denominator.
+  countableStatuses         String[]
+  approvedOdCountsPresent   Boolean  @default(true)
+  medicalLeaveCountsPresent Boolean  @default(false)
+  /// Holidays and weekly offs are excluded from the denominator by default.
+  excludeHolidays           Boolean  @default(true)
+  /// Cancelled sessions must not count against a student.
+  excludeCancelledSessions  Boolean  @default(true)
+  /// "NONE" | "HALF_UP" | "HALF_DOWN" — applied only at presentation.
+  rounding                  String   @default("NONE")
+
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+
+  approvedById   String?
+  approvedBy     Admin?    @relation("AttendancePolicyApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt     DateTime?
+  supersededById String?
+  notes          String?
+
+  createdById String?
+  createdBy   Admin?   @relation("AttendancePolicyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, effectiveFrom])
+  @@index([department, year, status])
+  @@map("attendance_policies")
 }

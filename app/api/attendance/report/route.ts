@@ -2,11 +2,8 @@ import type { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 
 import { badRequest, forbidden, handleError, ok } from "@/lib/api";
-import {
-  DEFAULT_ATTENDANCE_POLICY,
-  summarizeCohort,
-  type AttendanceDayInput,
-} from "@/lib/attendance-calc";
+import { summarizeCohort, type AttendanceDayInput } from "@/lib/attendance-calc";
+import { resolveAttendancePolicy } from "@/lib/attendance-policy";
 import { resolveDepartmentScope } from "@/lib/department-scope";
 import { requirePermission } from "@/lib/permission-guard";
 import { prisma } from "@/lib/prisma";
@@ -123,9 +120,14 @@ export async function GET(request: NextRequest) {
       byStudent.set(r.userId, list);
     }
 
+    const resolved = await resolveAttendancePolicy({
+      department: deptScope.department ?? null,
+      on: new Date(`${to}T00:00:00.000Z`),
+    });
+
     const cohort = summarizeCohort(
       students.map((s) => ({ userId: s.id, days: byStudent.get(s.id) ?? [] })),
-      DEFAULT_ATTENDANCE_POLICY,
+      resolved.policy,
     );
     const summaryById = new Map(cohort.students.map((s) => [s.userId, s.summary]));
 
@@ -141,8 +143,12 @@ export async function GET(request: NextRequest) {
       to,
       department: deptScope.department ?? null,
       policy: {
-        shortagePercent: DEFAULT_ATTENDANCE_POLICY.shortagePercent,
-        approvedOdCountsPresent: DEFAULT_ATTENDANCE_POLICY.approvedOdCountsPresent,
+        shortagePercent: resolved.policy.shortagePercent,
+        approvedOdCountsPresent: resolved.policy.approvedOdCountsPresent,
+        // False until the institution approves a policy; the UI must then
+        // present every figure as provisional rather than official.
+        isOfficial: resolved.isOfficial,
+        source: resolved.source,
       },
       lastPublishedAt: lastPublished?.finishedAt?.toISOString() ?? null,
       averagePercentage: cohort.averagePercentage,

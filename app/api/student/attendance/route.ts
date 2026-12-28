@@ -1,11 +1,8 @@
 import type { NextRequest } from "next/server";
 
 import { handleError, ok } from "@/lib/api";
-import {
-  DEFAULT_ATTENDANCE_POLICY,
-  summarizeAttendance,
-  type AttendanceDayInput,
-} from "@/lib/attendance-calc";
+import { summarizeAttendance, type AttendanceDayInput } from "@/lib/attendance-calc";
+import { resolveAttendancePolicy } from "@/lib/attendance-policy";
 import { prisma } from "@/lib/prisma";
 import { requireStudent } from "@/lib/student-auth";
 
@@ -66,17 +63,26 @@ export async function GET(request: NextRequest) {
         hasApprovedOd: r.odRequestId !== null,
       }));
 
-    const monthSummary = summarizeAttendance(toDays(monthRows));
-    const yearSummary = summarizeAttendance(toDays(yearRows));
+    const resolved = await resolveAttendancePolicy({
+      department: student.department ?? null,
+      year: student.year ?? null,
+    });
+    const monthSummary = summarizeAttendance(toDays(monthRows), resolved.policy);
+    const yearSummary = summarizeAttendance(toDays(yearRows), resolved.policy);
 
     return ok({
       month: anchor,
       lastUpdatedAt: lastPublished?.finishedAt?.toISOString() ?? null,
       policy: {
-        shortagePercent: DEFAULT_ATTENDANCE_POLICY.shortagePercent,
-        approvedOdCountsPresent: DEFAULT_ATTENDANCE_POLICY.approvedOdCountsPresent,
+        shortagePercent: resolved.policy.shortagePercent,
+        approvedOdCountsPresent: resolved.policy.approvedOdCountsPresent,
+        isOfficial: resolved.isOfficial,
         note: "Days whose source status is not yet confirmed are excluded from this calculation.",
       },
+      // Suppress the shortage warning until a policy is actually approved —
+      // telling a student they are short against a provisional rule is worse
+      // than telling them nothing.
+      shortageWarningSuppressed: !resolved.isOfficial,
       monthSummary,
       yearSummary,
       shortageWarning: yearSummary.isShort,
