@@ -280,6 +280,10 @@ model Admin {
   examMarksEntered           ExamMark[]                 @relation("ExamMarkEnterer")
   examMarksVerified          ExamMark[]                 @relation("ExamMarkVerifier")
   resultsPublished           SemesterResult[]           @relation("ResultPublisher")
+  booksIssued                BookIssue[]                @relation("BookIssuer")
+  hostelsWarded              Hostel[]                   @relation("HostelWarden")
+  grievancesAssigned         Grievance[]                @relation("GrievanceAssignee")
+  grievanceUpdates           GrievanceUpdate[]          @relation("GrievanceUpdateAuthor")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -429,6 +433,13 @@ model User {
   subjectAttendance     SubjectAttendance[]
   examMarks             ExamMark[]
   semesterResults       SemesterResult[]
+  bookIssues            BookIssue[]
+  bookReservations      BookReservation[]
+  hostelAllocations     HostelAllocation[]
+  hostelComplaints      HostelComplaint[]
+  transportAllocations  TransportAllocation[]
+  grievances            Grievance[]
+  documentRequests      DocumentRequest[]
 
   @@index([department])
   @@index([role])
@@ -2163,4 +2174,360 @@ model ArrearRecord {
   @@unique([resultId, subjectId])
   @@index([isCleared])
   @@map("arrear_records")
+}
+
+// ── Student services: library, hostel, transport, support (M6) ────────────
+
+enum BookCopyStatus {
+  AVAILABLE
+  ISSUED
+  RESERVED
+  LOST
+  DAMAGED
+  WITHDRAWN
+}
+
+enum IssueStatus {
+  ISSUED
+  RETURNED
+  OVERDUE
+  LOST
+}
+
+enum AllocationStatus {
+  ACTIVE
+  VACATED
+  SUSPENDED
+}
+
+enum GrievanceStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  REJECTED
+}
+
+enum GrievanceCategory {
+  ACADEMIC
+  ATTENDANCE
+  EXAMINATION
+  HOSTEL
+  TRANSPORT
+  LIBRARY
+  FACILITIES
+  HARASSMENT
+  FINANCE
+  OTHER
+}
+
+// ---- Library ----
+
+model Book {
+  id            String     @id @default(cuid())
+  isbn          String?
+  title         String
+  author        String
+  publisher     String?
+  edition       String?
+  category      String?
+  department    String?
+  publishedYear Int?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  copies        BookCopy[]
+
+  @@index([title])
+  @@index([category, department])
+  @@map("books")
+}
+
+/// A physical copy. Issue and reservation attach to the copy, not the title,
+/// so two students cannot be issued the same volume.
+model BookCopy {
+  id            String         @id @default(cuid())
+  bookId        String
+  book          Book           @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  accessionNo   String         @unique
+  status        BookCopyStatus @default(AVAILABLE)
+  shelfLocation String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  issues       BookIssue[]
+  reservations BookReservation[]
+
+  @@index([status])
+  @@map("book_copies")
+}
+
+model BookIssue {
+  id         String      @id @default(cuid())
+  copyId     String
+  copy       BookCopy    @relation(fields: [copyId], references: [id], onDelete: Restrict)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  issuedAt   DateTime    @default(now())
+  dueAt      DateTime
+  returnedAt DateTime?
+  status     IssueStatus @default(ISSUED)
+
+  issuedById   String?
+  issuedBy     Admin?  @relation("BookIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  returnedById String?
+
+  fine LibraryFine?
+
+  @@index([userId, status])
+  @@index([status, dueAt])
+  @@map("book_issues")
+}
+
+model BookReservation {
+  id          String    @id @default(cuid())
+  copyId      String
+  copy        BookCopy  @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reservedAt  DateTime  @default(now())
+  expiresAt   DateTime
+  fulfilled   Boolean   @default(false)
+  cancelledAt DateTime?
+
+  @@index([userId, fulfilled])
+  @@map("book_reservations")
+}
+
+/// Fine rates are configuration, not constants — see Setting keys.
+model LibraryFine {
+  id           String    @id @default(cuid())
+  issueId      String    @unique
+  issue        BookIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  daysLate     Int
+  amount       Float
+  waived       Boolean   @default(false)
+  waivedReason String?
+  paidAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@map("library_fines")
+}
+
+// ---- Hostel ----
+
+model Hostel {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  /// "MENS" | "WOMENS" — kept as text so the college's own terminology wins.
+  hostelFor String
+  address   String?
+  wardenId  String?
+  warden    Admin?   @relation("HostelWarden", fields: [wardenId], references: [id], onDelete: SetNull)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rooms      HostelRoom[]
+  complaints HostelComplaint[]
+
+  @@map("hostels")
+}
+
+model HostelRoom {
+  id       String  @id @default(cuid())
+  hostelId String
+  hostel   Hostel  @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  roomNo   String
+  floor    String?
+  capacity Int     @default(1)
+  isActive Boolean @default(true)
+
+  allocations HostelAllocation[]
+
+  @@unique([hostelId, roomNo])
+  @@index([hostelId, isActive])
+  @@map("hostel_rooms")
+}
+
+model HostelAllocation {
+  id            String           @id @default(cuid())
+  roomId        String
+  room          HostelRoom       @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        AllocationStatus @default(ACTIVE)
+  allocatedAt   DateTime         @default(now())
+  vacatedAt     DateTime?
+  allocatedById String?
+
+  @@index([userId, status])
+  @@index([roomId, status])
+  @@map("hostel_allocations")
+}
+
+model HostelComplaint {
+  id             String          @id @default(cuid())
+  hostelId       String
+  hostel         Hostel          @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category       String
+  title          String
+  details        String
+  status         GrievanceStatus @default(SUBMITTED)
+  raisedAt       DateTime        @default(now())
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  @@index([hostelId, status])
+  @@index([userId])
+  @@map("hostel_complaints")
+}
+
+// ---- Transport ----
+
+model Vehicle {
+  id              String    @id @default(cuid())
+  registrationNo  String    @unique
+  model           String?
+  capacity        Int
+  /// Insurance and fitness expiry are tracked because an expired document
+  /// grounds the vehicle — the office needs warning, not a surprise.
+  insuranceExpiry DateTime?
+  fitnessExpiry   DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  routes TransportRoute[]
+
+  @@map("vehicles")
+}
+
+model Driver {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String?
+  licenceNo     String    @unique
+  licenceExpiry DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  routes TransportRoute[]
+
+  @@map("drivers")
+}
+
+model TransportRoute {
+  id        String   @id @default(cuid())
+  routeNo   String   @unique
+  name      String
+  vehicleId String?
+  vehicle   Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driverId  String?
+  driver    Driver?  @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stops       RouteStop[]
+  allocations TransportAllocation[]
+
+  @@map("transport_routes")
+}
+
+model RouteStop {
+  id         String         @id @default(cuid())
+  routeId    String
+  route      TransportRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  name       String
+  sequence   Int
+  pickupTime String?
+  dropTime   String?
+
+  allocations TransportAllocation[]
+
+  @@unique([routeId, sequence])
+  @@map("route_stops")
+}
+
+model TransportAllocation {
+  id           String           @id @default(cuid())
+  routeId      String
+  route        TransportRoute   @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  stopId       String?
+  stop         RouteStop?       @relation(fields: [stopId], references: [id], onDelete: SetNull)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       AllocationStatus @default(ACTIVE)
+  academicYear String?
+  allocatedAt  DateTime         @default(now())
+
+  @@index([userId, status])
+  @@index([routeId, status])
+  @@map("transport_allocations")
+}
+
+// ---- Support ----
+
+model Grievance {
+  id          String            @id @default(cuid())
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    GrievanceCategory
+  title       String
+  details     String
+  /// A student may raise a grievance without their name reaching the handler.
+  isAnonymous Boolean           @default(false)
+  /// Harassment and similar are visible only to explicitly authorised staff.
+  isSensitive Boolean           @default(false)
+  status      GrievanceStatus   @default(SUBMITTED)
+  department  String?
+
+  assignedToId String?
+  assignedTo   Admin?  @relation("GrievanceAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  submittedAt DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  updates GrievanceUpdate[]
+
+  @@index([status, submittedAt])
+  @@index([userId])
+  @@index([department, status])
+  @@map("grievances")
+}
+
+model GrievanceUpdate {
+  id          String          @id @default(cuid())
+  grievanceId String
+  grievance   Grievance       @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  status      GrievanceStatus
+  note        String
+  /// Internal notes are never shown to the student.
+  isInternal  Boolean         @default(false)
+  authorId    String?
+  author      Admin?          @relation("GrievanceUpdateAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+
+  @@index([grievanceId, createdAt])
+  @@map("grievance_updates")
+}
+
+model DocumentRequest {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentType String
+  purpose      String
+  status       GrievanceStatus @default(SUBMITTED)
+  requestedAt  DateTime        @default(now())
+  issuedAt     DateTime?
+  issuedById   String?
+  remarks      String?
+
+  @@index([status, requestedAt])
+  @@index([userId])
+  @@map("document_requests")
 }
