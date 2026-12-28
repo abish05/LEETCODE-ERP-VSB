@@ -113,6 +113,10 @@ enum AuditAction {
   DOCUMENT_RECONCILED
   PLACEMENT_OFFER_RECORDED
   ACCREDITATION_REPORT_GENERATED
+  FEE_PAYMENT_RECORDED
+  FEE_PAYMENT_REVERSED
+  FEE_STRUCTURE_PUBLISHED
+  SCHOLARSHIP_AWARDED
 }
 
 enum PermissionScope {
@@ -295,6 +299,7 @@ model Admin {
   documentsUploaded          DocumentAsset[]            @relation("DocumentUploader")
   documentsVerified          DocumentAsset[]            @relation("DocumentVerifier")
   offersRecorded             PlacementOffer[]           @relation("OfferRecorder")
+  paymentsRecorded           FeePayment[]               @relation("PaymentRecorder")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -452,6 +457,8 @@ model User {
   grievances            Grievance[]
   documentRequests      DocumentRequest[]
   placementOffers       PlacementOffer[]
+  feeAccounts           FeeAccount[]
+  scholarshipAwards     ScholarshipAward[]
 
   @@index([department])
   @@index([role])
@@ -2709,4 +2716,173 @@ model PlacementOffer {
   @@index([placementYear, status])
   @@index([companyId])
   @@map("placement_offers")
+}
+
+// ── Fees and finance (M8) ─────────────────────────────────────────────────
+
+enum FeeCategory {
+  TUITION
+  HOSTEL
+  TRANSPORT
+  EXAMINATION
+  LIBRARY
+  CAUTION_DEPOSIT
+  MISCELLANEOUS
+}
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  DD
+  NEFT
+  UPI
+  CARD
+  ONLINE_GATEWAY
+  ADJUSTMENT
+}
+
+enum FeeAccountStatus {
+  OPEN
+  SETTLED
+  WAIVED
+  WRITTEN_OFF
+}
+
+/// A published fee schedule. Versioned and date-effective, like attendance
+/// policy, so a past demand can still be explained.
+model FeeStructure {
+  id            String       @id @default(cuid())
+  name          String
+  academicYear  String
+  /// Null applies to every department.
+  department    String?
+  /// Null applies to every year of study.
+  yearOfStudy   String?
+  category      FeeCategory
+  amount        Float
+  dueDate       DateTime?
+  /// Rupees per day of delay. Null means no late fee.
+  lateFeePerDay Float?
+  /// Upper bound on accumulated late fee.
+  lateFeeCap    Float?
+  version       Int          @default(1)
+  status        PolicyStatus @default(DRAFT)
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+
+  approvedById String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts FeeAccount[]
+
+  @@unique([academicYear, department, yearOfStudy, category, version])
+  @@index([status, effectiveFrom])
+  @@map("fee_structures")
+}
+
+/// One student's liability under one fee structure.
+///
+/// amountDue, amountPaid and concession are held separately rather than as a
+/// single running balance, so a figure can always be explained by the rows
+/// behind it rather than only by its own history.
+model FeeAccount {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  structureId String
+  structure   FeeStructure @relation(fields: [structureId], references: [id], onDelete: Restrict)
+
+  amountDue  Float
+  /// Scholarship or management concession applied to this account.
+  concession Float            @default(0)
+  lateFee    Float            @default(0)
+  status     FeeAccountStatus @default(OPEN)
+  dueDate    DateTime?
+  settledAt  DateTime?
+  remarks    String?
+
+  payments FeePayment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, structureId])
+  @@index([status, dueDate])
+  @@index([userId, status])
+  @@map("fee_accounts")
+}
+
+/// A payment that has already happened, recorded by the office.
+///
+/// CONTROL UNIT records payments; it does not take them. There is no gateway
+/// credential anywhere in this system, and nothing here can move money.
+model FeePayment {
+  id        String     @id @default(cuid())
+  accountId String
+  account   FeeAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  amount        Float
+  mode          PaymentMode
+  paidOn        DateTime
+  /// Cheque number, UTR, gateway reference — whatever the instrument carries.
+  instrumentRef String?
+  /// Receipt number issued by the office. Unique across the institution.
+  receiptNo     String      @unique
+  bankName      String?
+
+  /// A payment is never deleted; it is reversed, leaving both rows.
+  reversedAt     DateTime?
+  reversalReason String?
+  reversesId     String?   @unique
+
+  recordedById String?
+  recordedBy   Admin?   @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  @@index([accountId, paidOn])
+  @@index([paidOn])
+  @@map("fee_payments")
+}
+
+model Scholarship {
+  id           String       @id @default(cuid())
+  name         String
+  provider     String
+  academicYear String
+  /// Fixed rupee amount, or null when it is a percentage.
+  amount       Float?
+  /// Percentage of tuition, when the award is proportional.
+  percentage   Float?
+  category     FeeCategory?
+  notes        String?
+  createdAt    DateTime     @default(now())
+
+  awards ScholarshipAward[]
+
+  @@index([academicYear])
+  @@map("scholarships")
+}
+
+model ScholarshipAward {
+  id            String      @id @default(cuid())
+  scholarshipId String
+  scholarship   Scholarship @relation(fields: [scholarshipId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  academicYear  String
+  awardedAmount Float
+  sanctionedOn  DateTime?
+  /// Whether the money has actually reached the institution or the student.
+  disbursedOn   DateTime?
+  remarks       String?
+
+  awardedById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([scholarshipId, userId, academicYear])
+  @@index([userId, academicYear])
+  @@map("scholarship_awards")
 }
