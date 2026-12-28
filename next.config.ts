@@ -27,16 +27,28 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              // va.vercel-scripts.com serves @vercel/analytics and
-              // @vercel/speed-insights, both mounted in app/layout.tsx. Found
-              // by loading the page in a browser: curl and the server log both
-              // showed nothing, because a blocked script only fails client-side.
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com",
+              // @vercel/analytics and @vercel/speed-insights (app/layout.tsx)
+              // resolve differently per build, verified by loading each one in
+              // a browser:
+              //   dev        -> https://va.vercel-scripts.com/v1/*.debug.js
+              //   production -> /_vercel/insights/script.js (same origin)
+              // So the CDN origin is a development-only need, and allowing a
+              // third-party script origin in production would widen the policy
+              // for no one. curl showed none of this: a blocked script fails
+              // only client-side.
+              process.env.NODE_ENV === "production"
+                ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+                : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https://assets.leetcode.com https://leetcode.com",
               "font-src 'self' data:",
               // Entra sign-in and the LeetCode GraphQL endpoint.
-              "connect-src 'self' https://login.microsoftonline.com https://leetcode.com https://va.vercel-scripts.com https://vitals.vercel-insights.com",
+              // Analytics beacons post same-origin in production too
+              // (/_vercel/insights/event), so only Entra and LeetCode need
+              // naming there.
+              process.env.NODE_ENV === "production"
+                ? "connect-src 'self' https://login.microsoftonline.com https://leetcode.com"
+                : "connect-src 'self' https://login.microsoftonline.com https://leetcode.com https://va.vercel-scripts.com https://vitals.vercel-insights.com",
               "frame-ancestors 'none'",
               "form-action 'self' https://login.microsoftonline.com",
               "base-uri 'self'",
