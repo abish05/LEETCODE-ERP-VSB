@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Award,
+  CalendarCheck,
   Bell,
   BookOpen,
   Briefcase,
@@ -34,6 +35,7 @@ const STUDENT_NAV = [
   { href: "/student/leetcode", label: "My LeetCode", icon: Code2 },
   { href: "/student/goals", label: "Coding Goals", icon: Target },
   { href: "/student/academics", label: "Academics", icon: BookOpen },
+  { href: "/student/attendance", label: "My Attendance", icon: CalendarCheck },
   { href: "/student/github", label: "My GitHub", icon: FolderGit2 },
   { href: "/student/linkedin", label: "My LinkedIn", icon: Linkedin },
   { href: "/student/projects", label: "My Projects", icon: Briefcase },

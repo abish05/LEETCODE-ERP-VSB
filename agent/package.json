@@ -1,0 +1,21 @@
+{
+  "name": "control-unit-attendance-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "On-campus agent that reads eTimeTrackLite and pushes attendance to CONTROL UNIT.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "once": "node dist/index.js --once",
+    "dev:csv": "tsx src/index.ts --once --source=csv"
+  },
+  "dependencies": {
+    "oracledb": "^6.7.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "@types/node": "^22.10.6"
+  }
+}

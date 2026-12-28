@@ -1,0 +1,21 @@
+{
+  "$comment": [
+    "THE SEAM. Everything the agent needs to know about eTimeTrackLite lives here.",
+    "Replace `sql` and `columns` once the real schema is confirmed — no code changes.",
+    "`sql` must accept exactly two bind parameters: :dateFrom and :dateTo (YYYY-MM-DD).",
+    "`columns` maps a field this system needs to the column name your query returns."
+  ],
+  "sql": "SELECT e.EMPLOYEECODE AS EMP_CODE, e.EMPLOYEENAME AS EMP_NAME, d.DEPARTMENTNAME AS DEPT_NAME, TO_CHAR(a.ATTENDANCEDATE,'YYYY-MM-DD') AS ATT_DATE, a.STATUS AS ATT_STATUS, TO_CHAR(a.INTIME,'HH24:MI') AS IN_TIME, TO_CHAR(a.OUTTIME,'HH24:MI') AS OUT_TIME, a.DEVICEID AS DEVICE_ID, a.WORKTIME AS WORK_TIME FROM ATTENDANCELOGS a JOIN EMPLOYEES e ON e.EMPLOYEEID = a.EMPLOYEEID LEFT JOIN DEPARTMENTS d ON d.DEPARTMENTID = e.DEPARTMENTID WHERE a.ATTENDANCEDATE BETWEEN TO_DATE(:dateFrom,'YYYY-MM-DD') AND TO_DATE(:dateTo,'YYYY-MM-DD') ORDER BY e.EMPLOYEECODE, a.ATTENDANCEDATE",
+  "columns": {
+    "sourceEmployeeCode": "EMP_CODE",
+    "sourceName": "EMP_NAME",
+    "sourceDepartment": "DEPT_NAME",
+    "attendanceDate": "ATT_DATE",
+    "originalStatus": "ATT_STATUS",
+    "firstPunch": "IN_TIME",
+    "lastPunch": "OUT_TIME",
+    "deviceId": "DEVICE_ID",
+    "workedHours": "WORK_TIME"
+  },
+  "verified": false
+}

@@ -505,6 +505,77 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
     isSensitive: true,
     isSystemLocked: true,
   },
+  // Attendance (centralized eSSL / eTimeTrackLite ingestion & publication)
+  {
+    key: "attendance.read",
+    module: "Attendance",
+    action: "View",
+    label: "View attendance",
+    description:
+      "Read published daily and monthly attendance within assigned scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "attendance.export",
+    module: "Attendance",
+    action: "Export",
+    label: "Export attendance",
+    description:
+      "Download attendance reports for records already visible in scope.",
+    defaultScope: "ASSIGNED",
+    isSensitive: false,
+  },
+  {
+    key: "attendance.sync_execute",
+    module: "Attendance",
+    action: "Execute",
+    label: "Synchronize entire college attendance",
+    description:
+      "Queue a synchronization job that collects biometric attendance from the central eTimeTrackLite source for a date range.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "attendance.publish",
+    module: "Attendance",
+    action: "Publish",
+    label: "Publish validated attendance",
+    description:
+      "Atomically publish a validated attendance batch so it becomes visible to staff, management and students.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "attendance.mapping_manage",
+    module: "Attendance",
+    action: "Configure",
+    label: "Manage source status mapping",
+    description:
+      "Define how original eSSL status codes map to normalized attendance statuses.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "attendance.errors_resolve",
+    module: "Attendance",
+    action: "Resolve",
+    label: "Resolve sync and mapping errors",
+    description:
+      "Review biometric synchronization failures and resolve unmapped student records.",
+    defaultScope: "INSTITUTION",
+    isSensitive: true,
+  },
+  {
+    key: "attendance.correct",
+    module: "Attendance",
+    action: "Correct",
+    label: "Authorized attendance corrections",
+    description:
+      "Record an audited correction to published attendance. Never alters raw biometric source records.",
+    defaultScope: "DEPARTMENT",
+    isSensitive: true,
+  },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
@@ -576,6 +647,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     "departments.correct": g("INSTITUTION"),
     "system_settings.read": g("INSTITUTION"),
     "system_settings.manage": g("INSTITUTION"),
+    "attendance.read": g("INSTITUTION"),
+    "attendance.export": g("INSTITUTION"),
+    "attendance.sync_execute": g("INSTITUTION"),
+    "attendance.publish": g("INSTITUTION"),
+    "attendance.mapping_manage": g("INSTITUTION"),
+    "attendance.errors_resolve": g("INSTITUTION"),
+    "attendance.correct": g("INSTITUTION"),
   },
   ADMIN: {
     "profile.read_own": g("INSTITUTION"),
@@ -624,6 +702,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     "departments.correct": d("INSTITUTION"),
     "system_settings.read": g("INSTITUTION"),
     "system_settings.manage": d("INSTITUTION"),
+    "attendance.read": g("INSTITUTION"),
+    "attendance.export": g("INSTITUTION"),
+    "attendance.sync_execute": g("INSTITUTION"),
+    "attendance.publish": g("INSTITUTION"),
+    "attendance.mapping_manage": g("INSTITUTION"),
+    "attendance.errors_resolve": g("INSTITUTION"),
+    "attendance.correct": g("INSTITUTION"),
   },
   PRINCIPAL: {
     "profile.read_own": g("OWN"),
@@ -672,6 +757,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     "departments.correct": d("INSTITUTION"),
     "system_settings.read": d("INSTITUTION"),
     "system_settings.manage": d("INSTITUTION"),
+    "attendance.read": g("INSTITUTION"),
+    "attendance.export": g("INSTITUTION"),
+    "attendance.sync_execute": d(),
+    "attendance.publish": d(),
+    "attendance.mapping_manage": d(),
+    "attendance.errors_resolve": d(),
+    "attendance.correct": d(),
   },
   HOD: {
     "profile.read_own": g("OWN"),
@@ -720,6 +812,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     "departments.correct": d("INSTITUTION"),
     "system_settings.read": d("INSTITUTION"),
     "system_settings.manage": d("INSTITUTION"),
+    "attendance.read": g("DEPARTMENT"),
+    "attendance.export": g("DEPARTMENT"),
+    "attendance.sync_execute": d(),
+    "attendance.publish": d(),
+    "attendance.mapping_manage": d(),
+    "attendance.errors_resolve": d(),
+    "attendance.correct": d(),
   },
   STAFF: {
     "profile.read_own": g("OWN"),
@@ -768,6 +867,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     "departments.correct": d("INSTITUTION"),
     "system_settings.read": d("INSTITUTION"),
     "system_settings.manage": d("INSTITUTION"),
+    "attendance.read": g("ASSIGNED"),
+    "attendance.export": g("ASSIGNED"),
+    "attendance.sync_execute": d(),
+    "attendance.publish": d(),
+    "attendance.mapping_manage": d(),
+    "attendance.errors_resolve": d(),
+    "attendance.correct": d(),
   },
 };
 
@@ -856,4 +962,51 @@ export function groupCatalogByModule(): Array<{ module: string; permissions: Per
     map.set(item.module, list);
   }
   return Array.from(map.entries()).map(([module, permissions]) => ({ module, permissions }));
+}
+
+/**
+ * The OS Office attendance administrator capability set.
+ *
+ * Deliberately a bundle of existing permission keys rather than a sixth
+ * AdminRole: Super Admin grants it to a designated account via
+ * AdminPermissionOverride, so OS Office staff get institution-wide attendance
+ * authority while Entra configuration, administrator management, database
+ * credentials and audit clearing stay gated behind their own roles.
+ */
+export const OS_OFFICE_ATTENDANCE_BUNDLE: readonly PermissionKey[] = [
+  "attendance.read",
+  "attendance.export",
+  "attendance.sync_execute",
+  "attendance.publish",
+  "attendance.mapping_manage",
+  "attendance.errors_resolve",
+  "attendance.correct",
+] as const;
+
+export interface PermissionOverrideRow {
+  key: string;
+  granted: boolean;
+  scope: PermissionScope;
+  revokedAt?: Date | null;
+  expiresAt?: Date | null;
+}
+
+/**
+ * Lays active per-account overrides on top of a role's grants.
+ *
+ * Revoked and expired rows are ignored here as well as in SQL, so a stale or
+ * over-broad query can never silently widen someone's access.
+ */
+export function applyPermissionOverrides(
+  roleMap: ReadonlyMap<string, RolePermissionEntry>,
+  overrides: readonly PermissionOverrideRow[],
+  now: Date = new Date(),
+): Map<string, RolePermissionEntry> {
+  const merged = new Map(roleMap);
+  for (const row of overrides) {
+    if (row.revokedAt) continue;
+    if (row.expiresAt && row.expiresAt.getTime() <= now.getTime()) continue;
+    merged.set(row.key, { granted: row.granted, scope: row.scope });
+  }
+  return merged;
 }

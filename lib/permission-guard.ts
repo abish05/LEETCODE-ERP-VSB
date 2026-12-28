@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
 import { requireAuth, type AuthenticatedAdmin } from "@/lib/auth-guard";
 import {
+  applyPermissionOverrides,
+  arePermissionOverridesEnabled,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_CATALOG,
   scopeCovers,
@@ -21,14 +23,29 @@ interface RoleCacheEntry {
 }
 
 const roleCache = new Map<AdminRole, RoleCacheEntry>();
+/** Role grants merged with that admin's own overrides, keyed by admin id. */
+const adminCache = new Map<string, RoleCacheEntry>();
 let catalogSyncedAt = 0;
 
-/** Immediately drops cached role permissions so revocations take effect promptly. */
+/**
+ * Immediately drops cached role permissions so revocations take effect promptly.
+ * Admin-level entries are derived from role grants, so they are dropped too.
+ */
 export function invalidatePermissionCache(role?: AdminRole): void {
   if (role) {
     roleCache.delete(role);
   } else {
     roleCache.clear();
+  }
+  adminCache.clear();
+}
+
+/** Drops one admin's merged permissions after an override is granted/revoked. */
+export function invalidateAdminPermissionCache(adminId?: string): void {
+  if (adminId) {
+    adminCache.delete(adminId);
+  } else {
+    adminCache.clear();
   }
 }
 
@@ -144,14 +161,64 @@ export async function getEffectivePermissionsForRole(
   return map;
 }
 
+/**
+ * Role grants with that admin's own active overrides laid on top.
+ *
+ * An override is the mechanism Super Admin uses to hand a specific account a
+ * narrow extra capability (the OS Office attendance bundle, for example)
+ * without promoting it to a wider role. Expired and revoked rows are ignored,
+ * and the whole overlay is skipped unless ENABLE_PERMISSION_OVERRIDES is on.
+ */
+export async function getEffectivePermissionsForAdmin(
+  admin: Pick<AuthenticatedAdmin, "id" | "role">,
+): Promise<Map<string, RolePermissionEntry>> {
+  if (!arePermissionOverridesEnabled()) {
+    return getEffectivePermissionsForRole(admin.role);
+  }
+
+  const now = Date.now();
+  const cached = adminCache.get(admin.id);
+  if (cached && cached.expiresAt > now) {
+    return cached.map;
+  }
+
+  const roleMap = await getEffectivePermissionsForRole(admin.role);
+
+  const overrides = await prisma.adminPermissionOverride.findMany({
+    where: {
+      adminId: admin.id,
+      revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }],
+    },
+    include: { permission: { select: { key: true } } },
+  });
+
+  // applyPermissionOverrides copies the shared role map and re-checks
+  // revoked/expired, so the cached role entry is never mutated.
+  const map = applyPermissionOverrides(
+    roleMap,
+    overrides.map((row) => ({
+      key: row.permission.key,
+      granted: row.granted,
+      scope: row.scope,
+      revokedAt: row.revokedAt,
+      expiresAt: row.expiresAt,
+    })),
+    new Date(now),
+  );
+
+  adminCache.set(admin.id, { map, expiresAt: now + CACHE_TTL_MS });
+  return map;
+}
+
 /** Checks a live permission + optional minimum required scope. */
 export async function checkAdminPermission(
-  admin: Pick<AuthenticatedAdmin, "role">,
+  admin: Pick<AuthenticatedAdmin, "id" | "role">,
   permissionKey: PermissionKey,
   requiredScope?: PermissionScope,
 ): Promise<{ allowed: boolean; scope: PermissionScope | null }> {
   try {
-    const map = await getEffectivePermissionsForRole(admin.role);
+    const map = await getEffectivePermissionsForAdmin(admin);
     const entry = map.get(permissionKey);
     if (!entry || !entry.granted) {
       return { allowed: false, scope: null };
@@ -162,6 +229,7 @@ export async function checkAdminPermission(
     return { allowed: true, scope: entry.scope };
   } catch (error) {
     console.error("[permission-guard] Failed to verify permission — denying:", {
+      adminId: admin.id,
       role: admin.role,
       permissionKey,
       error: error instanceof Error ? error.message : String(error),

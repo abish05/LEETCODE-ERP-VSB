@@ -232,40 +232,43 @@ model Admin {
   lastLoginAt   DateTime?
   lastActive    DateTime?
 
-  sessions           AdminSession[]
-  auditActors        AuditLog[]                @relation("AuditActor")
-  auditTargets       AuditLog[]                @relation("AuditTarget")
-  auditArchives      AuditArchive[]            @relation("ArchiveActor")
-  issuedCodes        StudentActivationCode[]   @relation("CodeIssuer")
-  assignedStudents   FacultyStudentAssignment[] @relation("FacultyMentor")
-  createdAssignments FacultyStudentAssignment[] @relation("AssignmentCreator")
-  mentoredProjects   StudentProject[]          @relation("ProjectMentor")
-  projectVerifications ProjectVerification[]   @relation("ProjectVerifier")
-  linkedInVerifications StudentLinkedInProfile[] @relation("LinkedInVerifier")
-  odAssigned         ODRequest[]               @relation("ODAssignedStaff")
-  odAssignedHod      ODRequest[]               @relation("ODAssignedHOD")
-  odApprovals        ODApproval[]              @relation("ODApprovalActor")
-  adminNotifications Notification[]            @relation("NotificationAdmin")
-  hodAssignments     DepartmentHODAssignment[] @relation("DepartmentHOD")
-  hodAssignedBy      DepartmentHODAssignment[] @relation("HODAssigner")
-  classAssignments   FacultyClassAssignment[]  @relation("ClassFaculty")
-  classAssignedBy    FacultyClassAssignment[]  @relation("ClassFacultyAssigner")
-  membershipAssigner ClassMembership[]         @relation("MembershipAssigner")
-  directoryRuns      DirectorySyncRun[]        @relation("DirectorySyncTrigger")
-  directoryReviews   DirectoryMatchCandidate[] @relation("DirectoryReviewer")
-  verifiedCerts      StudentCertificate[]      @relation("CertificateVerifier")
-  verifiedAchieves   StudentAchievement[]      @relation("AchievementVerifier")
-  announcements      Announcement[]            @relation("AnnouncementAuthor")
-  campusEvents       CampusEvent[]             @relation("CampusEventAuthor")
-  academicEvents     AcademicEvent[]           @relation("AcademicEventAuthor")
-  learningResources  LearningResource[]        @relation("LearningResourceAuthor")
-  jobOpportunities   JobOpportunity[]          @relation("JobOpportunityAuthor")
-  codingChallenges   CodingChallenge[]         @relation("CodingChallengeAuthor")
-  rolePermUpdates    RolePermission[]          @relation("RolePermissionUpdater")
-  permOverrides      AdminPermissionOverride[] @relation("AdminOverrideTarget")
-  permOverridesGiven AdminPermissionOverride[] @relation("AdminOverrideGranter")
-  permAuditActors    PermissionChangeAudit[]   @relation("PermissionAuditActor")
-  permAuditTargets   PermissionChangeAudit[]   @relation("PermissionAuditTarget")
+  sessions                 AdminSession[]
+  auditActors              AuditLog[]                 @relation("AuditActor")
+  auditTargets             AuditLog[]                 @relation("AuditTarget")
+  auditArchives            AuditArchive[]             @relation("ArchiveActor")
+  issuedCodes              StudentActivationCode[]    @relation("CodeIssuer")
+  assignedStudents         FacultyStudentAssignment[] @relation("FacultyMentor")
+  createdAssignments       FacultyStudentAssignment[] @relation("AssignmentCreator")
+  mentoredProjects         StudentProject[]           @relation("ProjectMentor")
+  projectVerifications     ProjectVerification[]      @relation("ProjectVerifier")
+  linkedInVerifications    StudentLinkedInProfile[]   @relation("LinkedInVerifier")
+  odAssigned               ODRequest[]                @relation("ODAssignedStaff")
+  odAssignedHod            ODRequest[]                @relation("ODAssignedHOD")
+  odApprovals              ODApproval[]               @relation("ODApprovalActor")
+  adminNotifications       Notification[]             @relation("NotificationAdmin")
+  hodAssignments           DepartmentHODAssignment[]  @relation("DepartmentHOD")
+  hodAssignedBy            DepartmentHODAssignment[]  @relation("HODAssigner")
+  classAssignments         FacultyClassAssignment[]   @relation("ClassFaculty")
+  classAssignedBy          FacultyClassAssignment[]   @relation("ClassFacultyAssigner")
+  membershipAssigner       ClassMembership[]          @relation("MembershipAssigner")
+  directoryRuns            DirectorySyncRun[]         @relation("DirectorySyncTrigger")
+  directoryReviews         DirectoryMatchCandidate[]  @relation("DirectoryReviewer")
+  verifiedCerts            StudentCertificate[]       @relation("CertificateVerifier")
+  verifiedAchieves         StudentAchievement[]       @relation("AchievementVerifier")
+  announcements            Announcement[]             @relation("AnnouncementAuthor")
+  campusEvents             CampusEvent[]              @relation("CampusEventAuthor")
+  academicEvents           AcademicEvent[]            @relation("AcademicEventAuthor")
+  learningResources        LearningResource[]         @relation("LearningResourceAuthor")
+  jobOpportunities         JobOpportunity[]           @relation("JobOpportunityAuthor")
+  codingChallenges         CodingChallenge[]          @relation("CodingChallengeAuthor")
+  rolePermUpdates          RolePermission[]           @relation("RolePermissionUpdater")
+  permOverrides            AdminPermissionOverride[]  @relation("AdminOverrideTarget")
+  permOverridesGiven       AdminPermissionOverride[]  @relation("AdminOverrideGranter")
+  permAuditActors          PermissionChangeAudit[]    @relation("PermissionAuditActor")
+  permAuditTargets         PermissionChangeAudit[]    @relation("PermissionAuditTarget")
+  attendanceSyncsRequested AttendanceSyncJob[]        @relation("AttendanceSyncRequester")
+  attendanceMappingEdits   AttendanceStatusMapping[]  @relation("AttendanceMappingUpdater")
+  attendanceDeviceEdits    AttendanceDevice[]         @relation("AttendanceDeviceUpdater")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -366,50 +369,52 @@ model User {
   status           UserStatus @default(ACTIVE)
 
   // Denormalised "latest known" values — keeps list/report queries fast.
-  totalSolved   Int      @default(0)
-  easySolved    Int      @default(0)
-  mediumSolved  Int      @default(0)
-  hardSolved    Int      @default(0)
-  todaySolved   Int      @default(0)
-  currentStreak Int      @default(0)
-  maxStreak     Int      @default(0)
-  ranking       Int?
-  contestRating Float?
-  contestsCount Int      @default(0)
-  totalActiveDays Int    @default(0)
+  totalSolved     Int       @default(0)
+  easySolved      Int       @default(0)
+  mediumSolved    Int       @default(0)
+  hardSolved      Int       @default(0)
+  todaySolved     Int       @default(0)
+  currentStreak   Int       @default(0)
+  maxStreak       Int       @default(0)
+  ranking         Int?
+  contestRating   Float?
+  contestsCount   Int       @default(0)
+  totalActiveDays Int       @default(0)
   acceptanceRate  Float?
-  avatarUrl     String?
+  avatarUrl       String?
   /// Last time LeetCode was read *successfully*. Drives staleness reporting.
-  lastSyncedAt  DateTime?
+  lastSyncedAt    DateTime?
   /// Last time a sync was *attempted*, success or not. Drives batch ordering,
   /// so a permanently failing profile can never stall the queue — while
   /// `lastSyncedAt` stays honest about how old the numbers really are.
-  lastAttemptAt DateTime?
-  syncError     String?
+  lastAttemptAt   DateTime?
+  syncError       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  snapshots          DailySnapshot[]
-  notifications      Notification[]
-  studentAccount     StudentAccount?
-  activationCodes    StudentActivationCode[]
-  facultyAssignments FacultyStudentAssignment[]
-  githubConnection   StudentGitHubConnection?
-  linkedInProfile    StudentLinkedInProfile?
-  ownedProjects      StudentProject[]           @relation("ProjectOwner")
-  projectMemberships ProjectMember[]
-  odRequests         ODRequest[]                @relation("ODStudent")
-  odParticipations   ODParticipant[]
-  notificationPrefs  NotificationPreference[]
-  classMemberships   ClassMembership[]
-  codingGoals        CodingGoal[]
-  challengeJoins     CodingChallengeParticipation[]
-  resumes            ResumeDocument[]
-  jobApplications    JobApplication[]
-  certificates       StudentCertificate[]
-  achievements       StudentAchievement[]
-  eventRegistrations EventRegistration[]
+  snapshots             DailySnapshot[]
+  notifications         Notification[]
+  studentAccount        StudentAccount?
+  activationCodes       StudentActivationCode[]
+  facultyAssignments    FacultyStudentAssignment[]
+  githubConnection      StudentGitHubConnection?
+  linkedInProfile       StudentLinkedInProfile?
+  ownedProjects         StudentProject[]               @relation("ProjectOwner")
+  projectMemberships    ProjectMember[]
+  odRequests            ODRequest[]                    @relation("ODStudent")
+  odParticipations      ODParticipant[]
+  notificationPrefs     NotificationPreference[]
+  classMemberships      ClassMembership[]
+  codingGoals           CodingGoal[]
+  challengeJoins        CodingChallengeParticipation[]
+  resumes               ResumeDocument[]
+  jobApplications       JobApplication[]
+  certificates          StudentCertificate[]
+  achievements          StudentAchievement[]
+  eventRegistrations    EventRegistration[]
+  attendanceStagingRows AttendanceStagingRow[]
+  attendanceDailies     AttendanceDaily[]
 
   @@index([department])
   @@index([role])
@@ -427,16 +432,16 @@ model DailySnapshot {
   user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   date   DateTime @db.Date
 
-  totalSolved   Int   @default(0)
-  easySolved    Int   @default(0)
-  mediumSolved  Int   @default(0)
-  hardSolved    Int   @default(0)
-  todaySolved   Int   @default(0)
-  currentStreak Int   @default(0)
-  maxStreak     Int   @default(0)
-  ranking       Int?
-  contestRating Float?
-  totalActiveDays Int @default(0)
+  totalSolved     Int    @default(0)
+  easySolved      Int    @default(0)
+  mediumSolved    Int    @default(0)
+  hardSolved      Int    @default(0)
+  todaySolved     Int    @default(0)
+  currentStreak   Int    @default(0)
+  maxStreak       Int    @default(0)
+  ranking         Int?
+  contestRating   Float?
+  totalActiveDays Int    @default(0)
   acceptanceRate  Float?
 
   lastSyncedAt DateTime @default(now())
@@ -520,22 +525,22 @@ model Setting {
 /// Phase 1: Student login identity linked 1:1 to canonical `User.id`.
 /// Kept strictly separate from `admins` to eliminate privilege-escalation risk.
 model StudentAccount {
-  id               String                  @id @default(cuid())
-  userId           String                  @unique
-  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entraTenantId    String?
+  id                  String                   @id @default(cuid())
+  userId              String                   @unique
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entraTenantId       String?
   entraOid            String?
   verifiedEmail       String?
   entraUpn            String?
   accountEnabled      Boolean                  @default(true)
   lastDirectorySyncAt DateTime?
   status              StudentAccountStatus     @default(PENDING_ACTIVATION)
-  activationMethod StudentActivationMethod?
-  activatedAt      DateTime?
-  lastLoginAt      DateTime?
-  lastActive       DateTime?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  activationMethod    StudentActivationMethod?
+  activatedAt         DateTime?
+  lastLoginAt         DateTime?
+  lastActive          DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
   sessions StudentSession[]
   handoffs StudentAuthHandoff[]
@@ -689,25 +694,25 @@ model GitHubSyncLog {
 /// Phase 3: Student-entered LinkedIn profile with explicit provenance & consent.
 /// No scraping — optional faculty verification only.
 model StudentLinkedInProfile {
-  id                 String    @id @default(cuid())
-  userId             String    @unique
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  profileUrl         String?
-  headline           String?
-  summary            String?
-  skills             Json?
-  education          Json?
-  experience         Json?
-  certifications     Json?
-  achievements       Json?
-  fieldProvenance    Json?
-  consentGivenAt     DateTime?
-  verifiedById       String?
-  verifiedBy         Admin?    @relation("LinkedInVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
-  verifiedAt         DateTime?
-  verificationNote   String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileUrl       String?
+  headline         String?
+  summary          String?
+  skills           Json?
+  education        Json?
+  experience       Json?
+  certifications   Json?
+  achievements     Json?
+  fieldProvenance  Json?
+  consentGivenAt   DateTime?
+  verifiedById     String?
+  verifiedBy       Admin?    @relation("LinkedInVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt       DateTime?
+  verificationNote String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([verifiedAt])
   @@map("student_linkedin_profiles")
@@ -770,16 +775,16 @@ model ProjectMember {
 }
 
 model ProjectRevision {
-  id            String         @id @default(cuid())
-  projectId     String
-  project       StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  version       Int
-  event         String
-  comment       String?
-  snapshot      Json
-  actorUserId   String?
-  actorAdminId  String?
-  createdAt     DateTime       @default(now())
+  id           String         @id @default(cuid())
+  projectId    String
+  project      StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version      Int
+  event        String
+  comment      String?
+  snapshot     Json
+  actorUserId  String?
+  actorAdminId String?
+  createdAt    DateTime       @default(now())
 
   @@index([projectId, version])
   @@map("project_revisions")
@@ -881,9 +886,10 @@ model ODRequest {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  participants ODParticipant[]
-  approvals    ODApproval[]
-  documents    ODDocument[]
+  participants      ODParticipant[]
+  approvals         ODApproval[]
+  documents         ODDocument[]
+  attendanceDailies AttendanceDaily[]
 
   @@index([studentId, status])
   @@index([department, status])
@@ -1081,18 +1087,18 @@ model AssignmentHistory {
 // ── Microsoft 365 Directory Sync ──────────────────────────────────────────
 
 model DirectorySyncRun {
-  id                  String   @id @default(cuid())
-  mode                String   @default("MANUAL") // INITIAL | DELTA | MANUAL
+  id                  String     @id @default(cuid())
+  mode                String     @default("MANUAL") // INITIAL | DELTA | MANUAL
   status              SyncStatus @default(RUNNING)
   deltaTokenEncrypted String?
-  usersFetched        Int      @default(0)
-  matchedCount        Int      @default(0)
-  unmatchedCount      Int      @default(0)
-  disabledCount       Int      @default(0)
+  usersFetched        Int        @default(0)
+  matchedCount        Int        @default(0)
+  unmatchedCount      Int        @default(0)
+  disabledCount       Int        @default(0)
   errorMessage        String?
   triggeredById       String?
-  triggeredBy         Admin?   @relation("DirectorySyncTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
-  startedAt           DateTime @default(now())
+  triggeredBy         Admin?     @relation("DirectorySyncTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
+  startedAt           DateTime   @default(now())
   finishedAt          DateTime?
 
   candidates DirectoryMatchCandidate[]
@@ -1102,7 +1108,7 @@ model DirectorySyncRun {
 }
 
 model DirectoryMatchCandidate {
-  id               String   @id @default(cuid())
+  id               String           @id @default(cuid())
   runId            String
   run              DirectorySyncRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   entraTenantId    String
@@ -1111,17 +1117,17 @@ model DirectoryMatchCandidate {
   displayName      String?
   mail             String?
   departmentAttr   String?
-  accountEnabled   Boolean  @default(true)
-  matchStatus      String   // AUTO_MATCHED | NEEDS_REVIEW | CONFLICT | UNMATCHED | DISABLED
+  accountEnabled   Boolean          @default(true)
+  matchStatus      String // AUTO_MATCHED | NEEDS_REVIEW | CONFLICT | UNMATCHED | DISABLED
   suggestedUserId  String?
   suggestedAdminId String?
   matchReason      String?
   reviewedById     String?
-  reviewedBy       Admin?   @relation("DirectoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedBy       Admin?           @relation("DirectoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewedAt       DateTime?
-  resolution       String?  // APPROVED | REJECTED | IGNORED
-  updatedAt        DateTime @updatedAt
-  createdAt        DateTime @default(now())
+  resolution       String? // APPROVED | REJECTED | IGNORED
+  updatedAt        DateTime         @updatedAt
+  createdAt        DateTime         @default(now())
 
   @@unique([entraTenantId, entraOid])
   @@index([matchStatus])
@@ -1135,7 +1141,7 @@ model CodingGoal {
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title         String
-  targetType    String   // TOTAL_SOLVED | WEEKLY_SOLVED | STREAK_DAYS | HARD_SOLVED
+  targetType    String // TOTAL_SOLVED | WEEKLY_SOLVED | STREAK_DAYS | HARD_SOLVED
   targetValue   Int
   baselineValue Int      @default(0)
   startsOn      DateTime @default(now())
@@ -1149,17 +1155,17 @@ model CodingGoal {
 }
 
 model CodingChallenge {
-  id           String   @id @default(cuid())
-  title        String
-  description  String
-  scopeType    String   @default("INSTITUTION") // CLASS | DEPARTMENT | INSTITUTION
-  department   String?
-  classId      String?
-  startsAt     DateTime
-  endsAt       DateTime
-  createdById  String?
-  createdBy    Admin?   @relation("CodingChallengeAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt    DateTime @default(now())
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  scopeType   String   @default("INSTITUTION") // CLASS | DEPARTMENT | INSTITUTION
+  department  String?
+  classId     String?
+  startsAt    DateTime
+  endsAt      DateTime
+  createdById String?
+  createdBy   Admin?   @relation("CodingChallengeAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
 
   participants CodingChallengeParticipation[]
 
@@ -1240,7 +1246,7 @@ model TimetableEntry {
   id             String       @id @default(cuid())
   classSubjectId String
   classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
-  dayOfWeek      Int          // 1 (Mon) .. 7 (Sun)
+  dayOfWeek      Int // 1 (Mon) .. 7 (Sun)
   startTime      String
   endTime        String
   room           String?
@@ -1256,7 +1262,7 @@ model AcademicEvent {
   department  String?
   classId     String?
   title       String
-  category    String        // EXAM | HOLIDAY | DEADLINE | ACADEMIC
+  category    String // EXAM | HOLIDAY | DEADLINE | ACADEMIC
   startsAt    DateTime
   endsAt      DateTime
   description String?
@@ -1274,7 +1280,7 @@ model LearningResource {
   classSubjectId String
   classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
   title          String
-  resourceType   String       // LINK | PDF | SLIDE | NOTE
+  resourceType   String // LINK | PDF | SLIDE | NOTE
   externalUrl    String?
   objectKey      String?
   mimeType       String?
@@ -1309,7 +1315,7 @@ model JobOpportunity {
   companyId     String
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   title         String
-  kind          String   // PLACEMENT | INTERNSHIP | APPRENTICESHIP
+  kind          String // PLACEMENT | INTERNSHIP | APPRENTICESHIP
   description   String
   ctcOrStipend  String?
   location      String?
@@ -1390,7 +1396,7 @@ model InterviewSchedule {
   application    JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   roundName      String
   scheduledAt    DateTime
-  mode           String         // ONLINE | ONSITE
+  mode           String // ONLINE | ONSITE
   locationOrLink String?
   outcome        String?
   notes          String?
@@ -1408,7 +1414,7 @@ model StudentCertificate {
   user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   title              String
   issuer             String
-  category           String    // COURSE | INTERNSHIP | HACKATHON | COMPETITION | OTHER
+  category           String // COURSE | INTERNSHIP | HACKATHON | COMPETITION | OTHER
   issuedOn           DateTime
   credentialUrl      String?
   objectKey          String?
@@ -1453,7 +1459,7 @@ model CampusEvent {
   id                   String    @id @default(cuid())
   title                String
   organizer            String
-  category             String    // WORKSHOP | SYMPOSIUM | HACKATHON | SEMINAR | CLUB
+  category             String // WORKSHOP | SYMPOSIUM | HACKATHON | SEMINAR | CLUB
   scopeType            String    @default("INSTITUTION") // INSTITUTION | DEPARTMENT | CLASS
   department           String?
   classId              String?
@@ -1587,4 +1593,224 @@ model PermissionChangeAudit {
   @@index([targetRole, createdAt])
   @@index([createdAt])
   @@map("permission_change_audits")
+}
+
+// ── Centralized Attendance (eSSL / eTimeTrackLite ingestion) ──────────────
+
+enum AttendanceSyncStatus {
+  PENDING
+  CLAIMED
+  FETCHING
+  VALIDATING
+  PUBLISHING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum AttendanceSyncType {
+  TODAY
+  YESTERDAY
+  CUSTOM
+  MONTHLY
+  HISTORICAL
+  INCREMENTAL
+}
+
+/// Normalized status. UNMAPPED is deliberate: an unrecognised source code is
+/// never silently converted into Present or Absent.
+enum NormalizedAttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+  HOLIDAY
+  WEEKLY_OFF
+  ON_DUTY
+  UNMAPPED
+}
+
+/// One "SYNC ENTIRE COLLEGE" run. The on-campus agent claims and drives it;
+/// CONTROL UNIT only validates and publishes, so no request runs long.
+model AttendanceSyncJob {
+  id        String               @id @default(cuid())
+  status    AttendanceSyncStatus @default(PENDING)
+  syncType  AttendanceSyncType
+  sourceKey String               @default("ETIMETRACKLITE")
+  dateFrom  DateTime             @db.Date
+  dateTo    DateTime             @db.Date
+
+  requestedById    String?
+  requestedBy      Admin?  @relation("AttendanceSyncRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedByEmail String?
+
+  /// Agent claim + liveness, so a dead agent's job can be reclaimed.
+  claimToken    String?
+  claimedAt     DateTime?
+  lastHeartbeat DateTime?
+  agentHostname String?
+
+  totalFetched      Int @default(0)
+  totalProcessed    Int @default(0)
+  totalPublished    Int @default(0)
+  duplicatesSkipped Int @default(0)
+  unmappedRecords   Int @default(0)
+  failedRecords     Int @default(0)
+  deviceErrors      Int @default(0)
+  expectedBatches   Int @default(0)
+
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  durationMs   Int       @default(0)
+  errorSummary String?
+  message      String?
+
+  batches AttendanceBatch[]
+  rows    AttendanceStagingRow[]
+
+  @@index([status, startedAt])
+  @@index([sourceKey, dateFrom, dateTo])
+  @@index([claimedAt])
+  @@map("attendance_sync_jobs")
+}
+
+/// One push from the agent. Sequence numbers make a dropped connection
+/// resumable instead of restarting the whole college.
+model AttendanceBatch {
+  id         String            @id @default(cuid())
+  jobId      String
+  job        AttendanceSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sequence   Int
+  rowCount   Int               @default(0)
+  checksum   String?
+  receivedAt DateTime          @default(now())
+
+  @@unique([jobId, sequence])
+  @@index([jobId])
+  @@map("attendance_batches")
+}
+
+/// Raw source rows exactly as received. Never mutated by reconciliation —
+/// corrections live on AttendanceDaily instead.
+model AttendanceStagingRow {
+  id    String            @id @default(cuid())
+  jobId String
+  job   AttendanceSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  sourceEmployeeCode String
+  sourceName         String?
+  sourceDepartment   String?
+  attendanceDate     DateTime @db.Date
+  /// Verbatim eSSL code (P, A, WO …). Preserved for reconciliation.
+  originalStatus     String
+  firstPunch         String?
+  lastPunch          String?
+  deviceId           String?
+  workedHours        String?
+
+  /// Stable hash of the source row, used to skip re-ingested duplicates.
+  sourceRowHash String
+  /// Null when the source code does not match any student register number.
+  userId        String?
+  user          User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, sourceRowHash])
+  @@index([jobId, attendanceDate])
+  @@index([sourceEmployeeCode])
+  @@map("attendance_staging_rows")
+}
+
+/// Published attendance — the only table dashboards read.
+model AttendanceDaily {
+  id     String   @id @default(cuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date   DateTime @db.Date
+
+  /// Both kept: the source's own code and our normalized interpretation.
+  originalStatus   String
+  normalizedStatus NormalizedAttendanceStatus
+
+  firstPunch String?
+  lastPunch  String?
+  deviceId   String?
+
+  /// Set when an approved OD covers this date (does not overwrite the source).
+  odRequestId String?
+  odRequest   ODRequest? @relation(fields: [odRequestId], references: [id], onDelete: SetNull)
+
+  department       String
+  publishedByJobId String?
+  publishedAt      DateTime @default(now())
+
+  @@unique([userId, date])
+  @@index([date, normalizedStatus])
+  @@index([department, date])
+  @@map("attendance_daily")
+}
+
+/// Admin-configurable source-status mapping. Seeded unmapped on purpose:
+/// the meaning of each eSSL code must be confirmed, never assumed.
+model AttendanceStatusMapping {
+  id                String                     @id @default(cuid())
+  sourceCode        String                     @unique
+  normalizedStatus  NormalizedAttendanceStatus @default(UNMAPPED)
+  isUnmapped        Boolean                    @default(true)
+  countsAsPresent   Boolean                    @default(false)
+  countsTowardTotal Boolean                    @default(false)
+  label             String?
+  notes             String?
+  updatedById       String?
+  updatedBy         Admin?                     @relation("AttendanceMappingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  @@map("attendance_status_mappings")
+}
+
+/// The source's own monthly totals, retained verbatim for reconciliation.
+model AttendanceMonthlySource {
+  id                 String    @id @default(cuid())
+  sourceEmployeeCode String
+  sourceName         String?
+  sourceDepartment   String?
+  year               Int
+  month              Int
+  /// Raw { "P": 18, "A": 2, ... } exactly as the monthly report reported it.
+  statusTotals       Json
+  reportFrom         DateTime? @db.Date
+  reportTo           DateTime? @db.Date
+  importedByJobId    String?
+  createdAt          DateTime  @default(now())
+
+  @@unique([sourceEmployeeCode, year, month])
+  @@index([year, month])
+  @@map("attendance_monthly_source")
+}
+
+/// Registry of the eSSL biometric devices seen in the source feed.
+/// Rows are discovered from ingested attendance, never configured by hand, so a
+/// newly added device appears automatically instead of silently going unnoticed.
+model AttendanceDevice {
+  id           String   @id @default(cuid())
+  deviceId     String   @unique
+  label        String?
+  location     String?
+  model        String?
+  isActive     Boolean  @default(true)
+  firstSeenAt  DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  /// Rows ingested from this device in the most recent sync that mentioned it.
+  lastRowCount Int      @default(0)
+  totalRows    Int      @default(0)
+  notes        String?
+  updatedById  String?
+  updatedBy    Admin?   @relation("AttendanceDeviceUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isActive, lastSeenAt])
+  @@map("attendance_devices")
 }
