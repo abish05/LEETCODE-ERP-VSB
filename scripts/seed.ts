@@ -34,6 +34,29 @@ async function main() {
     );
   }
 
+  // eSSL status codes seen on the Monthly Status Report. Seeded UNMAPPED on
+  // purpose: their meanings must be confirmed against the eTimeTrackLite
+  // configuration, never assumed. Until an administrator maps a code, days
+  // carrying it are excluded from every attendance percentage.
+  const ESSL_CODES = ["P", "A", "L", "H", "HP", "WO", "WOP"];
+  for (const sourceCode of ESSL_CODES) {
+    await prisma.attendanceStatusMapping.upsert({
+      where: { sourceCode },
+      create: { sourceCode, normalizedStatus: "UNMAPPED", isUnmapped: true },
+      // Never clobber a mapping an administrator has already confirmed.
+      update: {},
+    });
+  }
+  const unmapped = await prisma.attendanceStatusMapping.count({
+    where: { isUnmapped: true },
+  });
+  console.log(`\u2713 ${ESSL_CODES.length} eSSL status code(s) present`);
+  if (unmapped > 0) {
+    console.log(
+      `  \u26a0 ${unmapped} still unmapped \u2014 confirm each on Attendance \u2192 Status mapping before publishing.`,
+    );
+  }
+
   const users = await prisma.user.count();
   console.log(`\nDatabase currently tracks ${users} user(s).`);
 }

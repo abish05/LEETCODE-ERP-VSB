@@ -105,6 +105,18 @@ enum AuditAction {
   ANNOUNCEMENT_PUBLISHED
   PERMISSION_UPDATED
   PERMISSION_OVERRIDE_CHANGED
+  DOCUMENT_UPLOADED
+  DOCUMENT_UPLOAD_FAILED
+  DOCUMENT_DOWNLOADED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  DOCUMENT_RECONCILED
+  PLACEMENT_OFFER_RECORDED
+  ACCREDITATION_REPORT_GENERATED
+  FEE_PAYMENT_RECORDED
+  FEE_PAYMENT_REVERSED
+  FEE_STRUCTURE_PUBLISHED
+  SCHOLARSHIP_AWARDED
 }
 
 enum PermissionScope {
@@ -232,40 +244,62 @@ model Admin {
   lastLoginAt   DateTime?
   lastActive    DateTime?
 
-  sessions           AdminSession[]
-  auditActors        AuditLog[]                @relation("AuditActor")
-  auditTargets       AuditLog[]                @relation("AuditTarget")
-  auditArchives      AuditArchive[]            @relation("ArchiveActor")
-  issuedCodes        StudentActivationCode[]   @relation("CodeIssuer")
-  assignedStudents   FacultyStudentAssignment[] @relation("FacultyMentor")
-  createdAssignments FacultyStudentAssignment[] @relation("AssignmentCreator")
-  mentoredProjects   StudentProject[]          @relation("ProjectMentor")
-  projectVerifications ProjectVerification[]   @relation("ProjectVerifier")
-  linkedInVerifications StudentLinkedInProfile[] @relation("LinkedInVerifier")
-  odAssigned         ODRequest[]               @relation("ODAssignedStaff")
-  odAssignedHod      ODRequest[]               @relation("ODAssignedHOD")
-  odApprovals        ODApproval[]              @relation("ODApprovalActor")
-  adminNotifications Notification[]            @relation("NotificationAdmin")
-  hodAssignments     DepartmentHODAssignment[] @relation("DepartmentHOD")
-  hodAssignedBy      DepartmentHODAssignment[] @relation("HODAssigner")
-  classAssignments   FacultyClassAssignment[]  @relation("ClassFaculty")
-  classAssignedBy    FacultyClassAssignment[]  @relation("ClassFacultyAssigner")
-  membershipAssigner ClassMembership[]         @relation("MembershipAssigner")
-  directoryRuns      DirectorySyncRun[]        @relation("DirectorySyncTrigger")
-  directoryReviews   DirectoryMatchCandidate[] @relation("DirectoryReviewer")
-  verifiedCerts      StudentCertificate[]      @relation("CertificateVerifier")
-  verifiedAchieves   StudentAchievement[]      @relation("AchievementVerifier")
-  announcements      Announcement[]            @relation("AnnouncementAuthor")
-  campusEvents       CampusEvent[]             @relation("CampusEventAuthor")
-  academicEvents     AcademicEvent[]           @relation("AcademicEventAuthor")
-  learningResources  LearningResource[]        @relation("LearningResourceAuthor")
-  jobOpportunities   JobOpportunity[]          @relation("JobOpportunityAuthor")
-  codingChallenges   CodingChallenge[]         @relation("CodingChallengeAuthor")
-  rolePermUpdates    RolePermission[]          @relation("RolePermissionUpdater")
-  permOverrides      AdminPermissionOverride[] @relation("AdminOverrideTarget")
-  permOverridesGiven AdminPermissionOverride[] @relation("AdminOverrideGranter")
-  permAuditActors    PermissionChangeAudit[]   @relation("PermissionAuditActor")
-  permAuditTargets   PermissionChangeAudit[]   @relation("PermissionAuditTarget")
+  sessions                   AdminSession[]
+  auditActors                AuditLog[]                 @relation("AuditActor")
+  auditTargets               AuditLog[]                 @relation("AuditTarget")
+  auditArchives              AuditArchive[]             @relation("ArchiveActor")
+  issuedCodes                StudentActivationCode[]    @relation("CodeIssuer")
+  assignedStudents           FacultyStudentAssignment[] @relation("FacultyMentor")
+  createdAssignments         FacultyStudentAssignment[] @relation("AssignmentCreator")
+  mentoredProjects           StudentProject[]           @relation("ProjectMentor")
+  projectVerifications       ProjectVerification[]      @relation("ProjectVerifier")
+  linkedInVerifications      StudentLinkedInProfile[]   @relation("LinkedInVerifier")
+  odAssigned                 ODRequest[]                @relation("ODAssignedStaff")
+  odAssignedHod              ODRequest[]                @relation("ODAssignedHOD")
+  odApprovals                ODApproval[]               @relation("ODApprovalActor")
+  adminNotifications         Notification[]             @relation("NotificationAdmin")
+  hodAssignments             DepartmentHODAssignment[]  @relation("DepartmentHOD")
+  hodAssignedBy              DepartmentHODAssignment[]  @relation("HODAssigner")
+  classAssignments           FacultyClassAssignment[]   @relation("ClassFaculty")
+  classAssignedBy            FacultyClassAssignment[]   @relation("ClassFacultyAssigner")
+  membershipAssigner         ClassMembership[]          @relation("MembershipAssigner")
+  directoryRuns              DirectorySyncRun[]         @relation("DirectorySyncTrigger")
+  directoryReviews           DirectoryMatchCandidate[]  @relation("DirectoryReviewer")
+  verifiedCerts              StudentCertificate[]       @relation("CertificateVerifier")
+  verifiedAchieves           StudentAchievement[]       @relation("AchievementVerifier")
+  announcements              Announcement[]             @relation("AnnouncementAuthor")
+  campusEvents               CampusEvent[]              @relation("CampusEventAuthor")
+  academicEvents             AcademicEvent[]            @relation("AcademicEventAuthor")
+  learningResources          LearningResource[]         @relation("LearningResourceAuthor")
+  jobOpportunities           JobOpportunity[]           @relation("JobOpportunityAuthor")
+  codingChallenges           CodingChallenge[]          @relation("CodingChallengeAuthor")
+  rolePermUpdates            RolePermission[]           @relation("RolePermissionUpdater")
+  permOverrides              AdminPermissionOverride[]  @relation("AdminOverrideTarget")
+  permOverridesGiven         AdminPermissionOverride[]  @relation("AdminOverrideGranter")
+  permAuditActors            PermissionChangeAudit[]    @relation("PermissionAuditActor")
+  permAuditTargets           PermissionChangeAudit[]    @relation("PermissionAuditTarget")
+  attendanceSyncsRequested   AttendanceSyncJob[]        @relation("AttendanceSyncRequester")
+  attendanceMappingEdits     AttendanceStatusMapping[]  @relation("AttendanceMappingUpdater")
+  attendanceDeviceEdits      AttendanceDevice[]         @relation("AttendanceDeviceUpdater")
+  staffProfile               StaffProfile?              @relation("StaffProfileAccount")
+  staffProfilesCreated       StaffProfile[]             @relation("StaffProfileCreator")
+  regulationsApproved        AcademicRegulation[]       @relation("RegulationApprover")
+  attendancePoliciesApproved AttendancePolicy[]         @relation("AttendancePolicyApprover")
+  attendancePoliciesCreated  AttendancePolicy[]         @relation("AttendancePolicyCreator")
+  sessionsConducted          AcademicSession[]          @relation("SessionConductor")
+  subjectAttendanceMarked    SubjectAttendance[]        @relation("SubjectAttendanceMarker")
+  internalExamsCreated       InternalExam[]             @relation("InternalExamCreator")
+  examMarksEntered           ExamMark[]                 @relation("ExamMarkEnterer")
+  examMarksVerified          ExamMark[]                 @relation("ExamMarkVerifier")
+  resultsPublished           SemesterResult[]           @relation("ResultPublisher")
+  booksIssued                BookIssue[]                @relation("BookIssuer")
+  hostelsWarded              Hostel[]                   @relation("HostelWarden")
+  grievancesAssigned         Grievance[]                @relation("GrievanceAssignee")
+  grievanceUpdates           GrievanceUpdate[]          @relation("GrievanceUpdateAuthor")
+  documentsUploaded          DocumentAsset[]            @relation("DocumentUploader")
+  documentsVerified          DocumentAsset[]            @relation("DocumentVerifier")
+  offersRecorded             PlacementOffer[]           @relation("OfferRecorder")
+  paymentsRecorded           FeePayment[]               @relation("PaymentRecorder")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -340,11 +374,23 @@ model AuditArchive {
 /// repeated attempts against the same email without needing Redis.
 model LoginAttempt {
   id        String   @id @default(cuid())
-  /// Normalised (trimmed, lowercased) email that was attempted.
+  /// Normalised (trimmed, lowercased) email that was attempted, or
+  /// "account:<email>" / "address:<ip>" for portal sign-in throttling.
   key       String
   createdAt DateTime @default(now())
 
+  /// ADMIN or STUDENT, so one portal's failures cannot lock out the other.
+  /// Null on rows written by the student-activation throttle, which predates
+  /// this column and is scoped by its own key format.
+  portal    String?
+  /// Rows have always recorded failures only, so false is the correct default
+  /// for every existing row.
+  succeeded Boolean @default(false)
+  ipAddress String?
+  userAgent String?
+
   @@index([key, createdAt])
+  @@index([key, portal, createdAt])
   @@map("login_attempts")
 }
 
@@ -366,50 +412,65 @@ model User {
   status           UserStatus @default(ACTIVE)
 
   // Denormalised "latest known" values — keeps list/report queries fast.
-  totalSolved   Int      @default(0)
-  easySolved    Int      @default(0)
-  mediumSolved  Int      @default(0)
-  hardSolved    Int      @default(0)
-  todaySolved   Int      @default(0)
-  currentStreak Int      @default(0)
-  maxStreak     Int      @default(0)
-  ranking       Int?
-  contestRating Float?
-  contestsCount Int      @default(0)
-  totalActiveDays Int    @default(0)
+  totalSolved     Int       @default(0)
+  easySolved      Int       @default(0)
+  mediumSolved    Int       @default(0)
+  hardSolved      Int       @default(0)
+  todaySolved     Int       @default(0)
+  currentStreak   Int       @default(0)
+  maxStreak       Int       @default(0)
+  ranking         Int?
+  contestRating   Float?
+  contestsCount   Int       @default(0)
+  totalActiveDays Int       @default(0)
   acceptanceRate  Float?
-  avatarUrl     String?
+  avatarUrl       String?
   /// Last time LeetCode was read *successfully*. Drives staleness reporting.
-  lastSyncedAt  DateTime?
+  lastSyncedAt    DateTime?
   /// Last time a sync was *attempted*, success or not. Drives batch ordering,
   /// so a permanently failing profile can never stall the queue — while
   /// `lastSyncedAt` stays honest about how old the numbers really are.
-  lastAttemptAt DateTime?
-  syncError     String?
+  lastAttemptAt   DateTime?
+  syncError       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  snapshots          DailySnapshot[]
-  notifications      Notification[]
-  studentAccount     StudentAccount?
-  activationCodes    StudentActivationCode[]
-  facultyAssignments FacultyStudentAssignment[]
-  githubConnection   StudentGitHubConnection?
-  linkedInProfile    StudentLinkedInProfile?
-  ownedProjects      StudentProject[]           @relation("ProjectOwner")
-  projectMemberships ProjectMember[]
-  odRequests         ODRequest[]                @relation("ODStudent")
-  odParticipations   ODParticipant[]
-  notificationPrefs  NotificationPreference[]
-  classMemberships   ClassMembership[]
-  codingGoals        CodingGoal[]
-  challengeJoins     CodingChallengeParticipation[]
-  resumes            ResumeDocument[]
-  jobApplications    JobApplication[]
-  certificates       StudentCertificate[]
-  achievements       StudentAchievement[]
-  eventRegistrations EventRegistration[]
+  snapshots             DailySnapshot[]
+  notifications         Notification[]
+  studentAccount        StudentAccount?
+  activationCodes       StudentActivationCode[]
+  facultyAssignments    FacultyStudentAssignment[]
+  githubConnection      StudentGitHubConnection?
+  linkedInProfile       StudentLinkedInProfile?
+  ownedProjects         StudentProject[]               @relation("ProjectOwner")
+  projectMemberships    ProjectMember[]
+  odRequests            ODRequest[]                    @relation("ODStudent")
+  odParticipations      ODParticipant[]
+  notificationPrefs     NotificationPreference[]
+  classMemberships      ClassMembership[]
+  codingGoals           CodingGoal[]
+  challengeJoins        CodingChallengeParticipation[]
+  resumes               ResumeDocument[]
+  jobApplications       JobApplication[]
+  certificates          StudentCertificate[]
+  achievements          StudentAchievement[]
+  eventRegistrations    EventRegistration[]
+  attendanceStagingRows AttendanceStagingRow[]
+  attendanceDailies     AttendanceDaily[]
+  subjectAttendance     SubjectAttendance[]
+  examMarks             ExamMark[]
+  semesterResults       SemesterResult[]
+  bookIssues            BookIssue[]
+  bookReservations      BookReservation[]
+  hostelAllocations     HostelAllocation[]
+  hostelComplaints      HostelComplaint[]
+  transportAllocations  TransportAllocation[]
+  grievances            Grievance[]
+  documentRequests      DocumentRequest[]
+  placementOffers       PlacementOffer[]
+  feeAccounts           FeeAccount[]
+  scholarshipAwards     ScholarshipAward[]
 
   @@index([department])
   @@index([role])
@@ -427,16 +488,16 @@ model DailySnapshot {
   user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   date   DateTime @db.Date
 
-  totalSolved   Int   @default(0)
-  easySolved    Int   @default(0)
-  mediumSolved  Int   @default(0)
-  hardSolved    Int   @default(0)
-  todaySolved   Int   @default(0)
-  currentStreak Int   @default(0)
-  maxStreak     Int   @default(0)
-  ranking       Int?
-  contestRating Float?
-  totalActiveDays Int @default(0)
+  totalSolved     Int    @default(0)
+  easySolved      Int    @default(0)
+  mediumSolved    Int    @default(0)
+  hardSolved      Int    @default(0)
+  todaySolved     Int    @default(0)
+  currentStreak   Int    @default(0)
+  maxStreak       Int    @default(0)
+  ranking         Int?
+  contestRating   Float?
+  totalActiveDays Int    @default(0)
   acceptanceRate  Float?
 
   lastSyncedAt DateTime @default(now())
@@ -520,22 +581,22 @@ model Setting {
 /// Phase 1: Student login identity linked 1:1 to canonical `User.id`.
 /// Kept strictly separate from `admins` to eliminate privilege-escalation risk.
 model StudentAccount {
-  id               String                  @id @default(cuid())
-  userId           String                  @unique
-  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entraTenantId    String?
+  id                  String                   @id @default(cuid())
+  userId              String                   @unique
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entraTenantId       String?
   entraOid            String?
   verifiedEmail       String?
   entraUpn            String?
   accountEnabled      Boolean                  @default(true)
   lastDirectorySyncAt DateTime?
   status              StudentAccountStatus     @default(PENDING_ACTIVATION)
-  activationMethod StudentActivationMethod?
-  activatedAt      DateTime?
-  lastLoginAt      DateTime?
-  lastActive       DateTime?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  activationMethod    StudentActivationMethod?
+  activatedAt         DateTime?
+  lastLoginAt         DateTime?
+  lastActive          DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
   sessions StudentSession[]
   handoffs StudentAuthHandoff[]
@@ -689,25 +750,25 @@ model GitHubSyncLog {
 /// Phase 3: Student-entered LinkedIn profile with explicit provenance & consent.
 /// No scraping — optional faculty verification only.
 model StudentLinkedInProfile {
-  id                 String    @id @default(cuid())
-  userId             String    @unique
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  profileUrl         String?
-  headline           String?
-  summary            String?
-  skills             Json?
-  education          Json?
-  experience         Json?
-  certifications     Json?
-  achievements       Json?
-  fieldProvenance    Json?
-  consentGivenAt     DateTime?
-  verifiedById       String?
-  verifiedBy         Admin?    @relation("LinkedInVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
-  verifiedAt         DateTime?
-  verificationNote   String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileUrl       String?
+  headline         String?
+  summary          String?
+  skills           Json?
+  education        Json?
+  experience       Json?
+  certifications   Json?
+  achievements     Json?
+  fieldProvenance  Json?
+  consentGivenAt   DateTime?
+  verifiedById     String?
+  verifiedBy       Admin?    @relation("LinkedInVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt       DateTime?
+  verificationNote String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([verifiedAt])
   @@map("student_linkedin_profiles")
@@ -770,16 +831,16 @@ model ProjectMember {
 }
 
 model ProjectRevision {
-  id            String         @id @default(cuid())
-  projectId     String
-  project       StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  version       Int
-  event         String
-  comment       String?
-  snapshot      Json
-  actorUserId   String?
-  actorAdminId  String?
-  createdAt     DateTime       @default(now())
+  id           String         @id @default(cuid())
+  projectId    String
+  project      StudentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version      Int
+  event        String
+  comment      String?
+  snapshot     Json
+  actorUserId  String?
+  actorAdminId String?
+  createdAt    DateTime       @default(now())
 
   @@index([projectId, version])
   @@map("project_revisions")
@@ -881,9 +942,11 @@ model ODRequest {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  participants ODParticipant[]
-  approvals    ODApproval[]
-  documents    ODDocument[]
+  participants      ODParticipant[]
+  approvals         ODApproval[]
+  documents         ODDocument[]
+  attendanceDailies AttendanceDaily[]
+  subjectAttendance SubjectAttendance[]
 
   @@index([studentId, status])
   @@index([department, status])
@@ -1081,18 +1144,18 @@ model AssignmentHistory {
 // ── Microsoft 365 Directory Sync ──────────────────────────────────────────
 
 model DirectorySyncRun {
-  id                  String   @id @default(cuid())
-  mode                String   @default("MANUAL") // INITIAL | DELTA | MANUAL
+  id                  String     @id @default(cuid())
+  mode                String     @default("MANUAL") // INITIAL | DELTA | MANUAL
   status              SyncStatus @default(RUNNING)
   deltaTokenEncrypted String?
-  usersFetched        Int      @default(0)
-  matchedCount        Int      @default(0)
-  unmatchedCount      Int      @default(0)
-  disabledCount       Int      @default(0)
+  usersFetched        Int        @default(0)
+  matchedCount        Int        @default(0)
+  unmatchedCount      Int        @default(0)
+  disabledCount       Int        @default(0)
   errorMessage        String?
   triggeredById       String?
-  triggeredBy         Admin?   @relation("DirectorySyncTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
-  startedAt           DateTime @default(now())
+  triggeredBy         Admin?     @relation("DirectorySyncTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
+  startedAt           DateTime   @default(now())
   finishedAt          DateTime?
 
   candidates DirectoryMatchCandidate[]
@@ -1102,7 +1165,7 @@ model DirectorySyncRun {
 }
 
 model DirectoryMatchCandidate {
-  id               String   @id @default(cuid())
+  id               String           @id @default(cuid())
   runId            String
   run              DirectorySyncRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   entraTenantId    String
@@ -1111,17 +1174,17 @@ model DirectoryMatchCandidate {
   displayName      String?
   mail             String?
   departmentAttr   String?
-  accountEnabled   Boolean  @default(true)
-  matchStatus      String   // AUTO_MATCHED | NEEDS_REVIEW | CONFLICT | UNMATCHED | DISABLED
+  accountEnabled   Boolean          @default(true)
+  matchStatus      String // AUTO_MATCHED | NEEDS_REVIEW | CONFLICT | UNMATCHED | DISABLED
   suggestedUserId  String?
   suggestedAdminId String?
   matchReason      String?
   reviewedById     String?
-  reviewedBy       Admin?   @relation("DirectoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedBy       Admin?           @relation("DirectoryReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   reviewedAt       DateTime?
-  resolution       String?  // APPROVED | REJECTED | IGNORED
-  updatedAt        DateTime @updatedAt
-  createdAt        DateTime @default(now())
+  resolution       String? // APPROVED | REJECTED | IGNORED
+  updatedAt        DateTime         @updatedAt
+  createdAt        DateTime         @default(now())
 
   @@unique([entraTenantId, entraOid])
   @@index([matchStatus])
@@ -1135,7 +1198,7 @@ model CodingGoal {
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title         String
-  targetType    String   // TOTAL_SOLVED | WEEKLY_SOLVED | STREAK_DAYS | HARD_SOLVED
+  targetType    String // TOTAL_SOLVED | WEEKLY_SOLVED | STREAK_DAYS | HARD_SOLVED
   targetValue   Int
   baselineValue Int      @default(0)
   startsOn      DateTime @default(now())
@@ -1149,17 +1212,17 @@ model CodingGoal {
 }
 
 model CodingChallenge {
-  id           String   @id @default(cuid())
-  title        String
-  description  String
-  scopeType    String   @default("INSTITUTION") // CLASS | DEPARTMENT | INSTITUTION
-  department   String?
-  classId      String?
-  startsAt     DateTime
-  endsAt       DateTime
-  createdById  String?
-  createdBy    Admin?   @relation("CodingChallengeAuthor", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt    DateTime @default(now())
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  scopeType   String   @default("INSTITUTION") // CLASS | DEPARTMENT | INSTITUTION
+  department  String?
+  classId     String?
+  startsAt    DateTime
+  endsAt      DateTime
+  createdById String?
+  createdBy   Admin?   @relation("CodingChallengeAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
 
   participants CodingChallengeParticipation[]
 
@@ -1194,8 +1257,9 @@ model AcademicTerm {
   isActive       Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
-  classSubjects  ClassSubject[]
-  academicEvents AcademicEvent[]
+  classSubjects   ClassSubject[]
+  academicEvents  AcademicEvent[]
+  semesterResults SemesterResult[]
 
   @@unique([academicYearId, semesterNumber])
   @@index([isActive])
@@ -1212,6 +1276,7 @@ model Subject {
   createdAt  DateTime @default(now())
 
   classSubjects ClassSubject[]
+  arrearRecords ArrearRecord[]
 
   @@index([department])
   @@map("subjects")
@@ -1228,8 +1293,10 @@ model ClassSubject {
   facultyAdminId String?
   createdAt      DateTime     @default(now())
 
-  timetable TimetableEntry[]
-  resources LearningResource[]
+  timetable        TimetableEntry[]
+  resources        LearningResource[]
+  academicSessions AcademicSession[]
+  internalExams    InternalExam[]
 
   @@unique([classId, termId, subjectId])
   @@index([termId])
@@ -1237,13 +1304,14 @@ model ClassSubject {
 }
 
 model TimetableEntry {
-  id             String       @id @default(cuid())
-  classSubjectId String
-  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
-  dayOfWeek      Int          // 1 (Mon) .. 7 (Sun)
-  startTime      String
-  endTime        String
-  room           String?
+  id               String            @id @default(cuid())
+  classSubjectId   String
+  classSubject     ClassSubject      @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  dayOfWeek        Int // 1 (Mon) .. 7 (Sun)
+  startTime        String
+  endTime          String
+  room             String?
+  academicSessions AcademicSession[]
 
   @@index([classSubjectId, dayOfWeek])
   @@map("timetable_entries")
@@ -1256,7 +1324,7 @@ model AcademicEvent {
   department  String?
   classId     String?
   title       String
-  category    String        // EXAM | HOLIDAY | DEADLINE | ACADEMIC
+  category    String // EXAM | HOLIDAY | DEADLINE | ACADEMIC
   startsAt    DateTime
   endsAt      DateTime
   description String?
@@ -1274,7 +1342,7 @@ model LearningResource {
   classSubjectId String
   classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
   title          String
-  resourceType   String       // LINK | PDF | SLIDE | NOTE
+  resourceType   String // LINK | PDF | SLIDE | NOTE
   externalUrl    String?
   objectKey      String?
   mimeType       String?
@@ -1299,6 +1367,7 @@ model Company {
   createdAt   DateTime @default(now())
 
   opportunities JobOpportunity[]
+  offers        PlacementOffer[]
 
   @@index([name])
   @@map("companies")
@@ -1309,7 +1378,7 @@ model JobOpportunity {
   companyId     String
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   title         String
-  kind          String   // PLACEMENT | INTERNSHIP | APPRENTICESHIP
+  kind          String // PLACEMENT | INTERNSHIP | APPRENTICESHIP
   description   String
   ctcOrStipend  String?
   location      String?
@@ -1377,6 +1446,7 @@ model JobApplication {
   updatedAt     DateTime        @updatedAt
 
   interviews InterviewSchedule[]
+  offer      PlacementOffer?
 
   @@unique([opportunityId, userId])
   @@index([userId, status])
@@ -1390,7 +1460,7 @@ model InterviewSchedule {
   application    JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   roundName      String
   scheduledAt    DateTime
-  mode           String         // ONLINE | ONSITE
+  mode           String // ONLINE | ONSITE
   locationOrLink String?
   outcome        String?
   notes          String?
@@ -1408,7 +1478,7 @@ model StudentCertificate {
   user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   title              String
   issuer             String
-  category           String    // COURSE | INTERNSHIP | HACKATHON | COMPETITION | OTHER
+  category           String // COURSE | INTERNSHIP | HACKATHON | COMPETITION | OTHER
   issuedOn           DateTime
   credentialUrl      String?
   objectKey          String?
@@ -1453,7 +1523,7 @@ model CampusEvent {
   id                   String    @id @default(cuid())
   title                String
   organizer            String
-  category             String    // WORKSHOP | SYMPOSIUM | HACKATHON | SEMINAR | CLUB
+  category             String // WORKSHOP | SYMPOSIUM | HACKATHON | SEMINAR | CLUB
   scopeType            String    @default("INSTITUTION") // INSTITUTION | DEPARTMENT | CLASS
   department           String?
   classId              String?
@@ -1587,4 +1657,1244 @@ model PermissionChangeAudit {
   @@index([targetRole, createdAt])
   @@index([createdAt])
   @@map("permission_change_audits")
+}
+
+// ── Centralized Attendance (eSSL / eTimeTrackLite ingestion) ──────────────
+
+enum AttendanceSyncStatus {
+  PENDING
+  CLAIMED
+  FETCHING
+  VALIDATING
+  PUBLISHING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum AttendanceSyncType {
+  TODAY
+  YESTERDAY
+  CUSTOM
+  MONTHLY
+  HISTORICAL
+  INCREMENTAL
+}
+
+/// Normalized status. UNMAPPED is deliberate: an unrecognised source code is
+/// never silently converted into Present or Absent.
+enum NormalizedAttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+  HOLIDAY
+  WEEKLY_OFF
+  ON_DUTY
+  UNMAPPED
+}
+
+/// One "SYNC ENTIRE COLLEGE" run. The on-campus agent claims and drives it;
+/// CONTROL UNIT only validates and publishes, so no request runs long.
+model AttendanceSyncJob {
+  id        String               @id @default(cuid())
+  status    AttendanceSyncStatus @default(PENDING)
+  syncType  AttendanceSyncType
+  sourceKey String               @default("ETIMETRACKLITE")
+  dateFrom  DateTime             @db.Date
+  dateTo    DateTime             @db.Date
+
+  requestedById    String?
+  requestedBy      Admin?  @relation("AttendanceSyncRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedByEmail String?
+
+  /// Agent claim + liveness, so a dead agent's job can be reclaimed.
+  claimToken    String?
+  claimedAt     DateTime?
+  lastHeartbeat DateTime?
+  agentHostname String?
+
+  totalFetched      Int @default(0)
+  totalProcessed    Int @default(0)
+  totalPublished    Int @default(0)
+  duplicatesSkipped Int @default(0)
+  unmappedRecords   Int @default(0)
+  failedRecords     Int @default(0)
+  deviceErrors      Int @default(0)
+  expectedBatches   Int @default(0)
+
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  durationMs   Int       @default(0)
+  errorSummary String?
+  message      String?
+
+  batches AttendanceBatch[]
+  rows    AttendanceStagingRow[]
+
+  @@index([status, startedAt])
+  @@index([sourceKey, dateFrom, dateTo])
+  @@index([claimedAt])
+  @@map("attendance_sync_jobs")
+}
+
+/// One push from the agent. Sequence numbers make a dropped connection
+/// resumable instead of restarting the whole college.
+model AttendanceBatch {
+  id         String            @id @default(cuid())
+  jobId      String
+  job        AttendanceSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sequence   Int
+  rowCount   Int               @default(0)
+  checksum   String?
+  receivedAt DateTime          @default(now())
+
+  @@unique([jobId, sequence])
+  @@index([jobId])
+  @@map("attendance_batches")
+}
+
+/// Raw source rows exactly as received. Never mutated by reconciliation —
+/// corrections live on AttendanceDaily instead.
+model AttendanceStagingRow {
+  id    String            @id @default(cuid())
+  jobId String
+  job   AttendanceSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  sourceEmployeeCode String
+  sourceName         String?
+  sourceDepartment   String?
+  attendanceDate     DateTime @db.Date
+  /// Verbatim eSSL code (P, A, WO …). Preserved for reconciliation.
+  originalStatus     String
+  firstPunch         String?
+  lastPunch          String?
+  deviceId           String?
+  workedHours        String?
+
+  /// Stable hash of the source row, used to skip re-ingested duplicates.
+  sourceRowHash String
+  /// Null when the source code does not match any student register number.
+  userId        String?
+  user          User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, sourceRowHash])
+  @@index([jobId, attendanceDate])
+  @@index([sourceEmployeeCode])
+  @@map("attendance_staging_rows")
+}
+
+/// Published attendance — the only table dashboards read.
+model AttendanceDaily {
+  id     String   @id @default(cuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date   DateTime @db.Date
+
+  /// Both kept: the source's own code and our normalized interpretation.
+  originalStatus   String
+  normalizedStatus NormalizedAttendanceStatus
+
+  firstPunch String?
+  lastPunch  String?
+  deviceId   String?
+
+  /// Set when an approved OD covers this date (does not overwrite the source).
+  odRequestId String?
+  odRequest   ODRequest? @relation(fields: [odRequestId], references: [id], onDelete: SetNull)
+
+  department       String
+  publishedByJobId String?
+  publishedAt      DateTime @default(now())
+
+  @@unique([userId, date])
+  @@index([date, normalizedStatus])
+  @@index([department, date])
+  @@map("attendance_daily")
+}
+
+/// Admin-configurable source-status mapping. Seeded unmapped on purpose:
+/// the meaning of each eSSL code must be confirmed, never assumed.
+model AttendanceStatusMapping {
+  id                String                     @id @default(cuid())
+  sourceCode        String                     @unique
+  normalizedStatus  NormalizedAttendanceStatus @default(UNMAPPED)
+  isUnmapped        Boolean                    @default(true)
+  countsAsPresent   Boolean                    @default(false)
+  countsTowardTotal Boolean                    @default(false)
+  label             String?
+  notes             String?
+  updatedById       String?
+  updatedBy         Admin?                     @relation("AttendanceMappingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  @@map("attendance_status_mappings")
+}
+
+/// The source's own monthly totals, retained verbatim for reconciliation.
+model AttendanceMonthlySource {
+  id                 String    @id @default(cuid())
+  sourceEmployeeCode String
+  sourceName         String?
+  sourceDepartment   String?
+  year               Int
+  month              Int
+  /// Raw { "P": 18, "A": 2, ... } exactly as the monthly report reported it.
+  statusTotals       Json
+  reportFrom         DateTime? @db.Date
+  reportTo           DateTime? @db.Date
+  importedByJobId    String?
+  createdAt          DateTime  @default(now())
+
+  @@unique([sourceEmployeeCode, year, month])
+  @@index([year, month])
+  @@map("attendance_monthly_source")
+}
+
+/// Registry of the eSSL biometric devices seen in the source feed.
+/// Rows are discovered from ingested attendance, never configured by hand, so a
+/// newly added device appears automatically instead of silently going unnoticed.
+model AttendanceDevice {
+  id           String   @id @default(cuid())
+  deviceId     String   @unique
+  label        String?
+  location     String?
+  model        String?
+  isActive     Boolean  @default(true)
+  firstSeenAt  DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  /// Rows ingested from this device in the most recent sync that mentioned it.
+  lastRowCount Int      @default(0)
+  totalRows    Int      @default(0)
+  notes        String?
+  updatedById  String?
+  updatedBy    Admin?   @relation("AttendanceDeviceUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isActive, lastSeenAt])
+  @@map("attendance_devices")
+}
+
+// ── Staff master & academic governance (M2 / M3) ──────────────────────────
+
+enum StaffCategory {
+  TEACHING
+  NON_TEACHING
+  ADMINISTRATIVE
+  TECHNICAL
+  SUPPORT
+}
+
+enum PolicyStatus {
+  DRAFT
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+}
+
+/// Human-resources record for a staff member.
+/// Deliberately separate from `Admin`, which is a login identity: a faculty
+/// member exists for workload and accreditation purposes whether or not they
+/// currently hold an account.
+model StaffProfile {
+  id             String        @id @default(cuid())
+  employeeCode   String        @unique
+  fullName       String
+  department     String
+  category       StaffCategory @default(TEACHING)
+  designation    String?
+  qualification  String?
+  specialization String?
+  email          String?
+  phone          String?
+  dateOfJoining  DateTime?
+  dateOfLeaving  DateTime?
+  isActive       Boolean       @default(true)
+
+  /// Optional link to a login account. Null for staff who never sign in.
+  adminId String? @unique
+  admin   Admin?  @relation("StaffProfileAccount", fields: [adminId], references: [id], onDelete: SetNull)
+
+  createdById String?
+  createdBy   Admin?   @relation("StaffProfileCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([department, isActive])
+  @@index([category, isActive])
+  @@map("staff_profiles")
+}
+
+/// A university regulation (e.g. R2021) under which a cohort studies.
+/// Grade bands and credit rules live here as data — never hardcoded, because
+/// they differ by regulation and are set by the university, not by this system.
+model AcademicRegulation {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  description String?
+  /// Admission years this regulation governs, inclusive.
+  fromYear    Int
+  toYear      Int?
+  status      PolicyStatus @default(DRAFT)
+
+  /// Grade bands as supplied by the university, e.g.
+  /// [{ "grade": "O", "min": 91, "max": 100, "point": 10 }, ...].
+  /// Null until the official bands are provided; results stay unpublishable.
+  gradeBands Json?
+  /// Minimum credits required, when defined by the regulation.
+  minCredits Int?
+
+  approvedById String?
+  approvedBy   Admin?    @relation("RegulationApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt   DateTime?
+
+  policies  AttendancePolicy[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([status, fromYear])
+  @@map("academic_regulations")
+}
+
+/// Versioned, date-effective attendance rules.
+///
+/// Exists so that "75%" is an institutional decision recorded with an approver,
+/// not a constant in the codebase. Superseding creates a new version and keeps
+/// the old one, so a past report can always be explained.
+model AttendancePolicy {
+  id           String              @id @default(cuid())
+  regulationId String?
+  regulation   AcademicRegulation? @relation(fields: [regulationId], references: [id], onDelete: SetNull)
+
+  name    String
+  version Int          @default(1)
+  status  PolicyStatus @default(DRAFT)
+
+  /// Scope: null department/year means "applies to everyone not overridden".
+  department String?
+  year       String?
+
+  minimumPercent            Float    @default(75)
+  /// Normalized statuses counted as attended.
+  presentStatuses           String[]
+  /// Normalized statuses that make a day count toward the denominator.
+  countableStatuses         String[]
+  approvedOdCountsPresent   Boolean  @default(true)
+  medicalLeaveCountsPresent Boolean  @default(false)
+  /// Holidays and weekly offs are excluded from the denominator by default.
+  excludeHolidays           Boolean  @default(true)
+  /// Cancelled sessions must not count against a student.
+  excludeCancelledSessions  Boolean  @default(true)
+  /// "NONE" | "HALF_UP" | "HALF_DOWN" — applied only at presentation.
+  rounding                  String   @default("NONE")
+
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+
+  approvedById   String?
+  approvedBy     Admin?    @relation("AttendancePolicyApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt     DateTime?
+  supersededById String?
+  notes          String?
+
+  createdById String?
+  createdBy   Admin?   @relation("AttendancePolicyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, effectiveFrom])
+  @@index([department, year, status])
+  @@map("attendance_policies")
+}
+
+// ── Conducted sessions, subject attendance & examinations (M4) ────────────
+
+enum SessionStatus {
+  SCHEDULED
+  HELD
+  CANCELLED
+  SUBSTITUTED
+  RESCHEDULED
+}
+
+enum SubjectAttendanceStatus {
+  PRESENT
+  ABSENT
+  ON_DUTY
+  MEDICAL_LEAVE
+  EXCUSED
+}
+
+enum ExamKind {
+  INTERNAL_1
+  INTERNAL_2
+  INTERNAL_3
+  MODEL
+  ASSIGNMENT
+  SEMINAR
+  LAB
+}
+
+enum MarkStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  PUBLISHED
+  REJECTED
+}
+
+/// A class that was actually conducted.
+///
+/// TimetableEntry says what was planned; this says what happened. Subject
+/// attendance is derived from these, never from campus entry/exit punches —
+/// a student inside the campus gate is not thereby present in a lecture.
+model AcademicSession {
+  id               String          @id @default(cuid())
+  classSubjectId   String
+  classSubject     ClassSubject    @relation(fields: [classSubjectId], references: [id], onDelete: Restrict)
+  /// Null when the session was ad hoc rather than from the timetable.
+  timetableEntryId String?
+  timetableEntry   TimetableEntry? @relation(fields: [timetableEntryId], references: [id], onDelete: SetNull)
+
+  sessionDate  DateTime      @db.Date
+  periodNumber Int
+  status       SessionStatus @default(SCHEDULED)
+  topic        String?
+
+  conductedById   String?
+  conductedBy     Admin?  @relation("SessionConductor", fields: [conductedById], references: [id], onDelete: SetNull)
+  /// Set when another member of staff took the class.
+  substituteForId String?
+
+  /// Why a session was cancelled or rescheduled — needed for reconciliation.
+  statusReason String?
+
+  /// Attendance is open for marking until it is locked by the class staff.
+  isLocked   Boolean   @default(false)
+  lockedAt   DateTime?
+  lockedById String?
+
+  attendance SubjectAttendance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([classSubjectId, sessionDate, periodNumber])
+  @@index([sessionDate, status])
+  @@index([classSubjectId, status])
+  @@map("academic_sessions")
+}
+
+/// Per-student attendance for one conducted session.
+model SubjectAttendance {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status      SubjectAttendanceStatus @default(ABSENT)
+  /// Set when an approved OD covers this session; the mark is not overwritten.
+  odRequestId String?
+  odRequest   ODRequest?              @relation(fields: [odRequestId], references: [id], onDelete: SetNull)
+
+  remarks    String?
+  markedById String?
+  markedBy   Admin?   @relation("SubjectAttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+  markedAt   DateTime @default(now())
+
+  @@unique([sessionId, userId])
+  @@index([userId, status])
+  @@map("subject_attendance")
+}
+
+/// An internal assessment for one subject in one class.
+model InternalExam {
+  id             String       @id @default(cuid())
+  classSubjectId String
+  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Restrict)
+
+  kind      ExamKind
+  title     String
+  maxMarks  Float
+  /// Weight toward the internal total, as a fraction (0–1).
+  weightage Float     @default(0)
+  examDate  DateTime? @db.Date
+
+  status MarkStatus @default(DRAFT)
+
+  createdById String?
+  createdBy   Admin?     @relation("InternalExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  marks       ExamMark[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([classSubjectId, kind, title])
+  @@index([status, examDate])
+  @@map("internal_exams")
+}
+
+/// One student's mark, with an explicit verification step before publication.
+model ExamMark {
+  id     String       @id @default(cuid())
+  examId String
+  exam   InternalExam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Null means not yet assessed; 0 means assessed and scored zero. The
+  /// distinction matters for averages, so absence is never stored as a zero.
+  marksObtained Float?
+  isAbsent      Boolean @default(false)
+
+  status MarkStatus @default(DRAFT)
+
+  enteredById     String?
+  enteredBy       Admin?    @relation("ExamMarkEnterer", fields: [enteredById], references: [id], onDelete: SetNull)
+  enteredAt       DateTime  @default(now())
+  verifiedById    String?
+  verifiedBy      Admin?    @relation("ExamMarkVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt      DateTime?
+  /// Why a verifier sent a mark back; retained for audit.
+  rejectionReason String?
+
+  @@unique([examId, userId])
+  @@index([userId, status])
+  @@map("exam_marks")
+}
+
+/// Published semester outcome. Grades come from the regulation's bands —
+/// this system never invents a grading formula.
+model SemesterResult {
+  id     String       @id @default(cuid())
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  termId String
+  term   AcademicTerm @relation(fields: [termId], references: [id], onDelete: Restrict)
+
+  totalCredits  Float?
+  creditsEarned Float?
+  gpa           Float?
+  cgpa          Float?
+  status        MarkStatus @default(DRAFT)
+  publishedAt   DateTime?
+  publishedById String?
+  publishedBy   Admin?     @relation("ResultPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+
+  arrears ArrearRecord[]
+
+  @@unique([userId, termId])
+  @@index([termId, status])
+  @@map("semester_results")
+}
+
+model ArrearRecord {
+  id        String         @id @default(cuid())
+  resultId  String
+  result    SemesterResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  /// How many attempts have been made at clearing this arrear.
+  attempts  Int            @default(1)
+  isCleared Boolean        @default(false)
+  clearedAt DateTime?
+
+  @@unique([resultId, subjectId])
+  @@index([isCleared])
+  @@map("arrear_records")
+}
+
+// ── Student services: library, hostel, transport, support (M6) ────────────
+
+enum BookCopyStatus {
+  AVAILABLE
+  ISSUED
+  RESERVED
+  LOST
+  DAMAGED
+  WITHDRAWN
+}
+
+enum IssueStatus {
+  ISSUED
+  RETURNED
+  OVERDUE
+  LOST
+}
+
+enum AllocationStatus {
+  ACTIVE
+  VACATED
+  SUSPENDED
+}
+
+enum GrievanceStatus {
+  SUBMITTED
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  REJECTED
+}
+
+enum GrievanceCategory {
+  ACADEMIC
+  ATTENDANCE
+  EXAMINATION
+  HOSTEL
+  TRANSPORT
+  LIBRARY
+  FACILITIES
+  HARASSMENT
+  FINANCE
+  OTHER
+}
+
+// ---- Library ----
+
+model Book {
+  id            String     @id @default(cuid())
+  isbn          String?
+  title         String
+  author        String
+  publisher     String?
+  edition       String?
+  category      String?
+  department    String?
+  publishedYear Int?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  copies        BookCopy[]
+
+  @@index([title])
+  @@index([category, department])
+  @@map("books")
+}
+
+/// A physical copy. Issue and reservation attach to the copy, not the title,
+/// so two students cannot be issued the same volume.
+model BookCopy {
+  id            String         @id @default(cuid())
+  bookId        String
+  book          Book           @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  accessionNo   String         @unique
+  status        BookCopyStatus @default(AVAILABLE)
+  shelfLocation String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  issues       BookIssue[]
+  reservations BookReservation[]
+
+  @@index([status])
+  @@map("book_copies")
+}
+
+model BookIssue {
+  id         String      @id @default(cuid())
+  copyId     String
+  copy       BookCopy    @relation(fields: [copyId], references: [id], onDelete: Restrict)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  issuedAt   DateTime    @default(now())
+  dueAt      DateTime
+  returnedAt DateTime?
+  status     IssueStatus @default(ISSUED)
+
+  issuedById   String?
+  issuedBy     Admin?  @relation("BookIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  returnedById String?
+
+  fine LibraryFine?
+
+  @@index([userId, status])
+  @@index([status, dueAt])
+  @@map("book_issues")
+}
+
+model BookReservation {
+  id          String    @id @default(cuid())
+  copyId      String
+  copy        BookCopy  @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reservedAt  DateTime  @default(now())
+  expiresAt   DateTime
+  fulfilled   Boolean   @default(false)
+  cancelledAt DateTime?
+
+  @@index([userId, fulfilled])
+  @@map("book_reservations")
+}
+
+/// Fine rates are configuration, not constants — see Setting keys.
+model LibraryFine {
+  id           String    @id @default(cuid())
+  issueId      String    @unique
+  issue        BookIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  daysLate     Int
+  amount       Float
+  waived       Boolean   @default(false)
+  waivedReason String?
+  paidAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@map("library_fines")
+}
+
+// ---- Hostel ----
+
+model Hostel {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  /// "MENS" | "WOMENS" — kept as text so the college's own terminology wins.
+  hostelFor String
+  address   String?
+  wardenId  String?
+  warden    Admin?   @relation("HostelWarden", fields: [wardenId], references: [id], onDelete: SetNull)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rooms      HostelRoom[]
+  complaints HostelComplaint[]
+
+  @@map("hostels")
+}
+
+model HostelRoom {
+  id       String  @id @default(cuid())
+  hostelId String
+  hostel   Hostel  @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  roomNo   String
+  floor    String?
+  capacity Int     @default(1)
+  isActive Boolean @default(true)
+
+  allocations HostelAllocation[]
+
+  @@unique([hostelId, roomNo])
+  @@index([hostelId, isActive])
+  @@map("hostel_rooms")
+}
+
+model HostelAllocation {
+  id            String           @id @default(cuid())
+  roomId        String
+  room          HostelRoom       @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        AllocationStatus @default(ACTIVE)
+  allocatedAt   DateTime         @default(now())
+  vacatedAt     DateTime?
+  allocatedById String?
+
+  @@index([userId, status])
+  @@index([roomId, status])
+  @@map("hostel_allocations")
+}
+
+model HostelComplaint {
+  id             String          @id @default(cuid())
+  hostelId       String
+  hostel         Hostel          @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category       String
+  title          String
+  details        String
+  status         GrievanceStatus @default(SUBMITTED)
+  raisedAt       DateTime        @default(now())
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  @@index([hostelId, status])
+  @@index([userId])
+  @@map("hostel_complaints")
+}
+
+// ---- Transport ----
+
+model Vehicle {
+  id              String    @id @default(cuid())
+  registrationNo  String    @unique
+  model           String?
+  capacity        Int
+  /// Insurance and fitness expiry are tracked because an expired document
+  /// grounds the vehicle — the office needs warning, not a surprise.
+  insuranceExpiry DateTime?
+  fitnessExpiry   DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  routes TransportRoute[]
+
+  @@map("vehicles")
+}
+
+model Driver {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String?
+  licenceNo     String    @unique
+  licenceExpiry DateTime?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  routes TransportRoute[]
+
+  @@map("drivers")
+}
+
+model TransportRoute {
+  id        String   @id @default(cuid())
+  routeNo   String   @unique
+  name      String
+  vehicleId String?
+  vehicle   Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driverId  String?
+  driver    Driver?  @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stops       RouteStop[]
+  allocations TransportAllocation[]
+
+  @@map("transport_routes")
+}
+
+model RouteStop {
+  id         String         @id @default(cuid())
+  routeId    String
+  route      TransportRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  name       String
+  sequence   Int
+  pickupTime String?
+  dropTime   String?
+
+  allocations TransportAllocation[]
+
+  @@unique([routeId, sequence])
+  @@map("route_stops")
+}
+
+model TransportAllocation {
+  id           String           @id @default(cuid())
+  routeId      String
+  route        TransportRoute   @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  stopId       String?
+  stop         RouteStop?       @relation(fields: [stopId], references: [id], onDelete: SetNull)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       AllocationStatus @default(ACTIVE)
+  academicYear String?
+  allocatedAt  DateTime         @default(now())
+
+  @@index([userId, status])
+  @@index([routeId, status])
+  @@map("transport_allocations")
+}
+
+// ---- Support ----
+
+model Grievance {
+  id          String            @id @default(cuid())
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    GrievanceCategory
+  title       String
+  details     String
+  /// A student may raise a grievance without their name reaching the handler.
+  isAnonymous Boolean           @default(false)
+  /// Harassment and similar are visible only to explicitly authorised staff.
+  isSensitive Boolean           @default(false)
+  status      GrievanceStatus   @default(SUBMITTED)
+  department  String?
+
+  assignedToId String?
+  assignedTo   Admin?  @relation("GrievanceAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  submittedAt DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  updates GrievanceUpdate[]
+
+  @@index([status, submittedAt])
+  @@index([userId])
+  @@index([department, status])
+  @@map("grievances")
+}
+
+model GrievanceUpdate {
+  id          String          @id @default(cuid())
+  grievanceId String
+  grievance   Grievance       @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  status      GrievanceStatus
+  note        String
+  /// Internal notes are never shown to the student.
+  isInternal  Boolean         @default(false)
+  authorId    String?
+  author      Admin?          @relation("GrievanceUpdateAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+
+  @@index([grievanceId, createdAt])
+  @@map("grievance_updates")
+}
+
+model DocumentRequest {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentType String
+  purpose      String
+  status       GrievanceStatus @default(SUBMITTED)
+  requestedAt  DateTime        @default(now())
+  issuedAt     DateTime?
+  issuedById   String?
+  remarks      String?
+
+  @@index([status, requestedAt])
+  @@index([userId])
+  @@map("document_requests")
+}
+
+// ── Document storage (M5) ─────────────────────────────────────────────────
+
+enum DocumentOwnerType {
+  STUDENT
+  STAFF
+  INSTITUTION
+}
+
+enum DocumentUploadStatus {
+  PENDING
+  VALIDATING
+  PROCESSING
+  UPLOADING
+  STORED
+  FAILED
+}
+
+enum DocumentVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+/// Metadata for a document whose bytes live in Google Drive.
+///
+/// No column here holds file contents. Neon stores the reference, the
+/// checksum and the audit trail; Drive stores the bytes.
+model DocumentAsset {
+  id         String            @id @default(cuid())
+  ownerType  DocumentOwnerType
+  /// User or StaffProfile id, depending on ownerType. Null for institutional.
+  ownerId    String?
+  /// Denormalised for department-scoped access checks without a join.
+  department String?
+
+  documentType     String
+  originalFileName String
+  storedFileName   String
+  mimeType         String
+  originalFileSize Int
+  finalFileSize    Int
+
+  /// Never returned to a browser; downloads are proxied through the server.
+  driveFileId   String? @unique
+  driveFolderId String?
+
+  uploadStatus       DocumentUploadStatus       @default(PENDING)
+  verificationStatus DocumentVerificationStatus @default(UNVERIFIED)
+
+  /// SHA-256 of the bytes actually stored, for integrity checks.
+  checksum String
+
+  compressionOutcome String?
+  compressionRatio   Float?
+
+  /// Medical records, identity proofs and similar need the separate grant.
+  isSensitive Boolean @default(false)
+
+  uploadedById     String?
+  uploadedBy       Admin?   @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  /// Set when a student uploaded it themselves.
+  uploadedByUserId String?
+  uploadedAt       DateTime @default(now())
+
+  verifiedById    String?
+  verifiedBy      Admin?    @relation("DocumentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt      DateTime?
+  rejectionReason String?
+
+  academicYear String?
+  metadata     Json?
+
+  failureReason String?
+
+  accessLog DocumentAccessLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerType, ownerId])
+  @@index([documentType, academicYear])
+  @@index([uploadStatus])
+  @@index([department, documentType])
+  @@map("document_assets")
+}
+
+/// Every preview and download, allowed or denied.
+///
+/// Denials are the entries that matter: a run of them against one document is
+/// what an attempt to reach another student's records looks like.
+model DocumentAccessLog {
+  id         String        @id @default(cuid())
+  documentId String
+  document   DocumentAsset @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  /// "PREVIEW" | "DOWNLOAD" | "UPLOAD" | "VERIFY" | "REPLACE" | "TRASH"
+  action    String
+  allowed   Boolean
+  /// Admin id or student user id.
+  actorId   String?
+  actorKind String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([allowed, createdAt])
+  @@map("document_access_log")
+}
+
+// ── Placement offers (M7) ─────────────────────────────────────────────────
+
+enum OfferStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  WITHDRAWN_BY_COMPANY
+  JOINED
+}
+
+/// An offer actually made to a student.
+///
+/// Separate from JobApplication.status because a student may hold several
+/// offers at once, each with its own package and joining date, and because an
+/// accreditation return needs the offer as a record in its own right.
+model PlacementOffer {
+  id            String         @id @default(cuid())
+  applicationId String
+  application   JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId     String
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  /// Annual package in rupees. Null when the company has not disclosed it;
+  /// a null is excluded from statistics rather than counted as zero.
+  ctcAnnual      Float?
+  /// Monthly stipend for an internship offer, in rupees.
+  stipendMonthly Float?
+  role           String?
+  location       String?
+
+  status      OfferStatus @default(OFFERED)
+  offeredOn   DateTime
+  respondByOn DateTime?
+  respondedAt DateTime?
+  joiningDate DateTime?
+
+  /// Which academic year this offer counts toward in a placement return.
+  placementYear String?
+
+  /// Offer letter, stored through the document service.
+  offerLetterId String?
+
+  recordedById String?
+  recordedBy   Admin?   @relation("OfferRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([applicationId])
+  @@index([userId, status])
+  @@index([placementYear, status])
+  @@index([companyId])
+  @@map("placement_offers")
+}
+
+// ── Fees and finance (M8) ─────────────────────────────────────────────────
+
+enum FeeCategory {
+  TUITION
+  HOSTEL
+  TRANSPORT
+  EXAMINATION
+  LIBRARY
+  CAUTION_DEPOSIT
+  MISCELLANEOUS
+}
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  DD
+  NEFT
+  UPI
+  CARD
+  ONLINE_GATEWAY
+  ADJUSTMENT
+}
+
+enum FeeAccountStatus {
+  OPEN
+  SETTLED
+  WAIVED
+  WRITTEN_OFF
+}
+
+/// A published fee schedule. Versioned and date-effective, like attendance
+/// policy, so a past demand can still be explained.
+model FeeStructure {
+  id            String       @id @default(cuid())
+  name          String
+  academicYear  String
+  /// Null applies to every department.
+  department    String?
+  /// Null applies to every year of study.
+  yearOfStudy   String?
+  category      FeeCategory
+  amount        Float
+  dueDate       DateTime?
+  /// Rupees per day of delay. Null means no late fee.
+  lateFeePerDay Float?
+  /// Upper bound on accumulated late fee.
+  lateFeeCap    Float?
+  version       Int          @default(1)
+  status        PolicyStatus @default(DRAFT)
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+
+  approvedById String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts FeeAccount[]
+
+  @@unique([academicYear, department, yearOfStudy, category, version])
+  @@index([status, effectiveFrom])
+  @@map("fee_structures")
+}
+
+/// One student's liability under one fee structure.
+///
+/// amountDue, amountPaid and concession are held separately rather than as a
+/// single running balance, so a figure can always be explained by the rows
+/// behind it rather than only by its own history.
+model FeeAccount {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  structureId String
+  structure   FeeStructure @relation(fields: [structureId], references: [id], onDelete: Restrict)
+
+  amountDue  Float
+  /// Scholarship or management concession applied to this account.
+  concession Float            @default(0)
+  lateFee    Float            @default(0)
+  status     FeeAccountStatus @default(OPEN)
+  dueDate    DateTime?
+  settledAt  DateTime?
+  remarks    String?
+
+  payments FeePayment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, structureId])
+  @@index([status, dueDate])
+  @@index([userId, status])
+  @@map("fee_accounts")
+}
+
+/// A payment that has already happened, recorded by the office.
+///
+/// CONTROL UNIT records payments; it does not take them. There is no gateway
+/// credential anywhere in this system, and nothing here can move money.
+model FeePayment {
+  id        String     @id @default(cuid())
+  accountId String
+  account   FeeAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  amount        Float
+  mode          PaymentMode
+  paidOn        DateTime
+  /// Cheque number, UTR, gateway reference — whatever the instrument carries.
+  instrumentRef String?
+  /// Receipt number issued by the office. Unique across the institution.
+  receiptNo     String      @unique
+  bankName      String?
+
+  /// A payment is never deleted; it is reversed, leaving both rows.
+  reversedAt     DateTime?
+  reversalReason String?
+  reversesId     String?   @unique
+
+  recordedById String?
+  recordedBy   Admin?   @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  @@index([accountId, paidOn])
+  @@index([paidOn])
+  @@map("fee_payments")
+}
+
+model Scholarship {
+  id           String       @id @default(cuid())
+  name         String
+  provider     String
+  academicYear String
+  /// Fixed rupee amount, or null when it is a percentage.
+  amount       Float?
+  /// Percentage of tuition, when the award is proportional.
+  percentage   Float?
+  category     FeeCategory?
+  notes        String?
+  createdAt    DateTime     @default(now())
+
+  awards ScholarshipAward[]
+
+  @@index([academicYear])
+  @@map("scholarships")
+}
+
+model ScholarshipAward {
+  id            String      @id @default(cuid())
+  scholarshipId String
+  scholarship   Scholarship @relation(fields: [scholarshipId], references: [id], onDelete: Restrict)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  academicYear  String
+  awardedAmount Float
+  sanctionedOn  DateTime?
+  /// Whether the money has actually reached the institution or the student.
+  disbursedOn   DateTime?
+  remarks       String?
+
+  awardedById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([scholarshipId, userId, academicYear])
+  @@index([userId, academicYear])
+  @@map("scholarship_awards")
 }

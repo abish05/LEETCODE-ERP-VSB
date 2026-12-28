@@ -1,0 +1,399 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  buildStatusLookup,
+  buildStudentLookup,
+  normalizeRows,
+  sourceRowHash,
+  type SourceAttendanceRow,
+  type StatusMappingEntry,
+} from "../lib/attendance-normalize";
+import {
+  DEFAULT_ATTENDANCE_POLICY,
+  summarizeAttendance,
+  summarizeCohort,
+} from "../lib/attendance-calc";
+import { buildPublicationPlan } from "../lib/attendance-publish";
+import { pickMostSpecific } from "../lib/attendance-policy";
+import {
+  applyPermissionOverrides,
+  OS_OFFICE_ATTENDANCE_BUNDLE,
+  PERMISSION_CATALOG,
+  DEFAULT_ROLE_PERMISSIONS,
+  type RolePermissionEntry,
+} from "../lib/permissions";
+
+const MAPPINGS: StatusMappingEntry[] = [
+  { sourceCode: "P", normalizedStatus: "PRESENT", isUnmapped: false },
+  { sourceCode: "A", normalizedStatus: "ABSENT", isUnmapped: false },
+  { sourceCode: "WO", normalizedStatus: "WEEKLY_OFF", isUnmapped: false },
+  // Present in the catalogue but not yet confirmed by an administrator.
+  { sourceCode: "HP", normalizedStatus: "UNMAPPED", isUnmapped: true },
+];
+
+const STUDENTS = [
+  { id: "u1", registerNo: "723723104001" },
+  { id: "u2", registerNo: "723723104002" },
+];
+
+function row(over: Partial<SourceAttendanceRow> = {}): SourceAttendanceRow {
+  return {
+    sourceEmployeeCode: "723723104001",
+    attendanceDate: "2026-12-01",
+    originalStatus: "P",
+    deviceId: "DEV-01",
+    ...over,
+  };
+}
+
+function normalize(rows: SourceAttendanceRow[], seen?: Set<string>) {
+  return normalizeRows(rows, {
+    statusLookup: buildStatusLookup(MAPPINGS),
+    studentLookup: buildStudentLookup(STUDENTS),
+    seenHashes: seen,
+  });
+}
+
+describe("attendance normalization", () => {
+  it("never converts an unknown source code into Present or Absent (K.13)", () => {
+    const result = normalize([row({ originalStatus: "ZZ" })]);
+    const outcome = result.outcomes[0];
+    assert.equal(outcome.kind, "unmapped");
+    assert.equal(
+      outcome.kind === "unmapped" ? outcome.row.normalizedStatus : null,
+      "UNMAPPED",
+    );
+    assert.deepEqual(result.unknownStatusCodes, ["ZZ"]);
+  });
+
+  it("treats a catalogued-but-unconfirmed code as unmapped, not present", () => {
+    const result = normalize([row({ originalStatus: "HP" })]);
+    assert.equal(result.counts.unmapped, 1);
+    assert.equal(result.counts.mapped, 0);
+  });
+
+  it("preserves the original eSSL status alongside the normalized one (K.13)", () => {
+    const result = normalize([row({ originalStatus: "wo" })]);
+    const outcome = result.outcomes[0];
+    assert.equal(outcome.kind, "mapped");
+    if (outcome.kind !== "mapped") return;
+    assert.equal(outcome.row.originalStatus, "wo", "verbatim source code kept");
+    assert.equal(outcome.row.normalizedStatus, "WEEKLY_OFF");
+  });
+
+  it("does not duplicate attendance when the same export is re-ingested (K.5)", () => {
+    const first = normalize([row(), row({ attendanceDate: "2026-12-02" })]);
+    assert.equal(first.counts.mapped, 2);
+    assert.equal(first.counts.duplicates, 0);
+
+    const seen = new Set(
+      first.outcomes.flatMap((o) =>
+        o.kind === "mapped" || o.kind === "unmapped" ? [o.row.sourceRowHash] : [],
+      ),
+    );
+    const second = normalize([row(), row({ attendanceDate: "2026-12-02" })], seen);
+    assert.equal(second.counts.duplicates, 2);
+    assert.equal(second.counts.mapped, 0);
+  });
+
+  it("hashes identically regardless of casing and padding", () => {
+    assert.equal(
+      sourceRowHash(row()),
+      sourceRowHash(row({ sourceEmployeeCode: " 723723104001 ", originalStatus: " p " })),
+    );
+  });
+
+  it("keeps unresolved student codes instead of dropping them", () => {
+    const result = normalize([row({ sourceEmployeeCode: "999999999999" })]);
+    assert.equal(result.counts.unresolvedStudents, 1);
+    const outcome = result.outcomes[0];
+    assert.equal(outcome.kind === "mapped" ? outcome.row.userId : "x", null);
+  });
+
+  it("fails rows with no code or an unreadable date rather than guessing", () => {
+    const result = normalize([
+      row({ sourceEmployeeCode: "" }),
+      row({ attendanceDate: "01-12-2026" }),
+    ]);
+    assert.equal(result.counts.failed, 2);
+    assert.equal(result.counts.mapped, 0);
+  });
+});
+
+describe("attendance calculation (K.15)", () => {
+  it("excludes unmapped days from both numerator and denominator", () => {
+    const s = summarizeAttendance([
+      { date: "2026-12-01", normalizedStatus: "PRESENT" },
+      { date: "2026-12-02", normalizedStatus: "ABSENT" },
+      { date: "2026-12-03", normalizedStatus: "UNMAPPED" },
+    ]);
+    assert.equal(s.countedDays, 2);
+    assert.equal(s.unmappedDays, 1);
+    assert.equal(s.percentage, 50);
+  });
+
+  it("excludes holidays and weekly offs as non-instructional days", () => {
+    const s = summarizeAttendance([
+      { date: "2026-12-01", normalizedStatus: "PRESENT" },
+      { date: "2026-12-05", normalizedStatus: "WEEKLY_OFF" },
+      { date: "2026-12-06", normalizedStatus: "HOLIDAY" },
+    ]);
+    assert.equal(s.countedDays, 1);
+    assert.equal(s.excludedDays, 2);
+    assert.equal(s.percentage, 100);
+  });
+
+  it("reports no percentage rather than zero when there are no instructional days", () => {
+    const s = summarizeAttendance([{ date: "2026-12-05", normalizedStatus: "HOLIDAY" }]);
+    assert.equal(s.percentage, null);
+    assert.equal(s.isShort, false, "a student with no classes is not short");
+  });
+
+  it("counts an approved OD as attended only when policy says so", () => {
+    const days = [
+      { date: "2026-12-01", normalizedStatus: "ABSENT" as const, hasApprovedOd: true },
+      { date: "2026-12-02", normalizedStatus: "PRESENT" as const },
+    ];
+    assert.equal(summarizeAttendance(days).percentage, 100);
+    assert.equal(
+      summarizeAttendance(days, {
+        ...DEFAULT_ATTENDANCE_POLICY,
+        approvedOdCountsPresent: false,
+      }).percentage,
+      50,
+    );
+  });
+
+  it("flags shortage against the configured threshold", () => {
+    const days = [
+      { date: "2026-12-01", normalizedStatus: "PRESENT" as const },
+      { date: "2026-12-02", normalizedStatus: "ABSENT" as const },
+      { date: "2026-12-03", normalizedStatus: "ABSENT" as const },
+    ];
+    assert.equal(summarizeAttendance(days).isShort, true);
+    assert.equal(
+      summarizeAttendance(days, { ...DEFAULT_ATTENDANCE_POLICY, shortagePercent: 30 })
+        .isShort,
+      false,
+    );
+  });
+
+  it("rolls a cohort up without letting no-data students skew the average", () => {
+    const cohort = summarizeCohort([
+      { userId: "u1", days: [{ date: "2026-12-01", normalizedStatus: "PRESENT" }] },
+      { userId: "u2", days: [{ date: "2026-12-01", normalizedStatus: "ABSENT" }] },
+      { userId: "u3", days: [{ date: "2026-12-05", normalizedStatus: "HOLIDAY" }] },
+    ]);
+    assert.equal(cohort.averagePercentage, 50);
+    assert.equal(cohort.shortageCount, 1);
+  });
+});
+
+describe("attendance publication (K.6)", () => {
+  const candidate = {
+    sourceEmployeeCode: "723723104001",
+    attendanceDate: "2026-12-01",
+    originalStatus: "P",
+    normalizedStatus: "PRESENT" as const,
+    userId: "u1",
+    sourceRowHash: "h1",
+    firstPunch: null,
+    lastPunch: null,
+    deviceId: null,
+    department: "CSE",
+  };
+
+  const base = {
+    jobId: "job1",
+    dateFrom: "2026-12-01",
+    dateTo: "2026-12-01",
+    expectedBatches: 2,
+    receivedBatches: 2,
+    reportedFetched: 1,
+    candidates: [candidate],
+    failedRecords: 0,
+    deviceErrors: 0,
+  };
+
+  it("refuses to publish when batches are missing", () => {
+    const plan = buildPublicationPlan({ ...base, receivedBatches: 1 });
+    assert.equal(plan.ok, false);
+    assert.equal(plan.ok === false ? plan.code : null, "INCOMPLETE_BATCHES");
+  });
+
+  it("refuses to publish when every record failed", () => {
+    const plan = buildPublicationPlan({
+      ...base,
+      candidates: [],
+      reportedFetched: 5,
+      failedRecords: 5,
+    });
+    assert.equal(plan.ok, false);
+  });
+
+  it("refuses when nothing matched a student", () => {
+    const plan = buildPublicationPlan({
+      ...base,
+      candidates: [{ ...candidate, userId: null }],
+    });
+    assert.equal(plan.ok, false);
+    assert.equal(plan.ok === false ? plan.code : null, "NOTHING_TO_PUBLISH");
+  });
+
+  it("publishes mapped rows and reports unresolved ones separately", () => {
+    const plan = buildPublicationPlan({
+      ...base,
+      reportedFetched: 2,
+      candidates: [candidate, { ...candidate, userId: null, sourceRowHash: "h2" }],
+    });
+    assert.equal(plan.ok, true);
+    if (!plan.ok) return;
+    assert.equal(plan.rows.length, 1);
+    assert.equal(plan.skippedUnresolved, 1);
+  });
+
+  it("lets a later reading supersede an earlier one for the same student-day", () => {
+    const plan = buildPublicationPlan({
+      ...base,
+      reportedFetched: 2,
+      candidates: [
+        candidate,
+        { ...candidate, normalizedStatus: "ABSENT", sourceRowHash: "h2" },
+      ],
+    });
+    assert.equal(plan.ok, true);
+    if (!plan.ok) return;
+    assert.equal(plan.rows.length, 1);
+    assert.equal(plan.rows[0].normalizedStatus, "ABSENT");
+  });
+
+  it("still publishes unmapped days, counted and reported", () => {
+    const plan = buildPublicationPlan({
+      ...base,
+      candidates: [{ ...candidate, normalizedStatus: "UNMAPPED" }],
+    });
+    assert.equal(plan.ok, true);
+    if (!plan.ok) return;
+    assert.equal(plan.unmappedCount, 1);
+  });
+});
+
+describe("OS Office attendance bundle (K.1–K.3, K.11)", () => {
+  it("every bundle key exists in the permission catalogue", () => {
+    const keys = new Set(PERMISSION_CATALOG.map((p) => p.key));
+    for (const key of OS_OFFICE_ATTENDANCE_BUNDLE) {
+      assert.ok(keys.has(key), `${key} missing from PERMISSION_CATALOG`);
+    }
+  });
+
+  it("grants SUPER_ADMIN and ADMIN the ability to sync the whole college", () => {
+    for (const role of ["SUPER_ADMIN", "ADMIN"] as const) {
+      assert.equal(DEFAULT_ROLE_PERMISSIONS[role]["attendance.sync_execute"].granted, true);
+      assert.equal(DEFAULT_ROLE_PERMISSIONS[role]["attendance.publish"].granted, true);
+    }
+  });
+
+  it("does not let Principal, HOD or Staff sync or publish by default", () => {
+    for (const role of ["PRINCIPAL", "HOD", "STAFF"] as const) {
+      assert.equal(DEFAULT_ROLE_PERMISSIONS[role]["attendance.sync_execute"].granted, false);
+      assert.equal(DEFAULT_ROLE_PERMISSIONS[role]["attendance.publish"].granted, false);
+      assert.equal(DEFAULT_ROLE_PERMISSIONS[role]["attendance.read"].granted, true);
+    }
+  });
+
+  it("scopes HOD to department and class staff to assigned classes (K.8, K.9)", () => {
+    assert.equal(DEFAULT_ROLE_PERMISSIONS.HOD["attendance.read"].scope, "DEPARTMENT");
+    assert.equal(DEFAULT_ROLE_PERMISSIONS.STAFF["attendance.read"].scope, "ASSIGNED");
+    assert.equal(
+      DEFAULT_ROLE_PERMISSIONS.PRINCIPAL["attendance.read"].scope,
+      "INSTITUTION",
+    );
+  });
+
+  it("an override grants the bundle without touching the base role", () => {
+    const roleMap = new Map<string, RolePermissionEntry>(
+      Object.entries(DEFAULT_ROLE_PERMISSIONS.STAFF),
+    );
+    const merged = applyPermissionOverrides(
+      roleMap,
+      OS_OFFICE_ATTENDANCE_BUNDLE.map((key) => ({
+        key,
+        granted: true,
+        scope: "INSTITUTION" as const,
+      })),
+    );
+    assert.equal(merged.get("attendance.sync_execute")?.granted, true);
+    assert.equal(merged.get("attendance.sync_execute")?.scope, "INSTITUTION");
+    // The shared role map must not be mutated.
+    assert.equal(roleMap.get("attendance.sync_execute")?.granted, false);
+    // And the override must not widen anything outside the bundle.
+    assert.equal(merged.get("roles.manage")?.granted, false);
+    assert.equal(merged.get("permissions.manage")?.granted, false);
+  });
+
+  it("ignores revoked and expired overrides", () => {
+    const roleMap = new Map<string, RolePermissionEntry>(
+      Object.entries(DEFAULT_ROLE_PERMISSIONS.STAFF),
+    );
+    const now = new Date("2026-12-28T00:00:00Z");
+    const merged = applyPermissionOverrides(
+      roleMap,
+      [
+        {
+          key: "attendance.sync_execute",
+          granted: true,
+          scope: "INSTITUTION",
+          revokedAt: new Date("2026-12-01T00:00:00Z"),
+        },
+        {
+          key: "attendance.publish",
+          granted: true,
+          scope: "INSTITUTION",
+          expiresAt: new Date("2026-12-27T00:00:00Z"),
+        },
+      ],
+      now,
+    );
+    assert.equal(merged.get("attendance.sync_execute")?.granted, false);
+    assert.equal(merged.get("attendance.publish")?.granted, false);
+  });
+});
+
+describe("attendance policy resolution (M3)", () => {
+  const base = { effectiveFrom: new Date("2026-06-01"), version: 1 };
+
+  it("prefers department+year over department over institution-wide", () => {
+    const rows = [
+      { ...base, name: "institution", department: null, year: null },
+      { ...base, name: "cse", department: "CSE", year: null },
+      { ...base, name: "cse-y3", department: "CSE", year: "3" },
+    ];
+    assert.equal(pickMostSpecific(rows, "CSE", "3")?.name, "cse-y3");
+    assert.equal(pickMostSpecific(rows, "CSE", "1")?.name, "cse");
+    assert.equal(pickMostSpecific(rows, "ECE", "3")?.name, "institution");
+  });
+
+  it("ignores policies scoped to a different cohort", () => {
+    const rows = [{ ...base, name: "ece-only", department: "ECE", year: null }];
+    assert.equal(pickMostSpecific(rows, "CSE", "3"), null);
+  });
+
+  it("breaks ties on the later effective date, then the higher version", () => {
+    const rows = [
+      { name: "old", department: "CSE", year: null, effectiveFrom: new Date("2026-01-01"), version: 9 },
+      { name: "new", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 1 },
+    ];
+    assert.equal(pickMostSpecific(rows, "CSE", null)?.name, "new");
+
+    const sameDate = [
+      { name: "v1", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 1 },
+      { name: "v2", department: "CSE", year: null, effectiveFrom: new Date("2026-06-01"), version: 2 },
+    ];
+    assert.equal(pickMostSpecific(sameDate, "CSE", null)?.name, "v2");
+  });
+
+  it("returns nothing when no policy has been approved at all", () => {
+    assert.equal(pickMostSpecific([], "CSE", "3"), null);
+  });
+});

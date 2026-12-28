@@ -1,6 +1,8 @@
 import {
   BarChart3,
   Bell,
+  CalendarCheck,
+  RefreshCw,
   Building2,
   CalendarDays,
   FileSpreadsheet,
@@ -51,6 +53,18 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "OD Reports & Export",
         icon: FileSpreadsheet,
         allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+      },
+    ],
+  },
+  {
+    heading: "Attendance",
+    items: [
+      { href: "/attendance", label: "Attendance", icon: CalendarCheck },
+      {
+        href: "/attendance/sync",
+        label: "Sync & Mapping",
+        icon: RefreshCw,
+        allowedRoles: ["SUPER_ADMIN", "ADMIN"],
       },
     ],
   },
