@@ -105,7 +105,9 @@ export function summarizeSubject(
 /** Roll several subjects into one overall figure for a student. */
 export function summarizeAcrossSubjects(
   subjects: ReadonlyArray<{ subjectId: string; summary: SubjectSummary }>,
-  policy: AttendancePolicy,
+  // Accepted for symmetry and future use; the threshold was already applied
+  // when each subject's summary was computed.
+  _policy: AttendancePolicy,
 ): { overallPercentage: number | null; shortSubjects: string[] } {
   const held = subjects.reduce((n, s) => n + s.summary.heldSessions, 0);
   const attended = subjects.reduce((n, s) => n + s.summary.attended, 0);

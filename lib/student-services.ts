@@ -138,10 +138,10 @@ export function canViewGrievance(
  */
 export function redactGrievance<T extends GrievanceView>(
   g: T,
-  viewer: Viewer,
+  // Accepted but deliberately unused: anonymity does not depend on who is
+  // asking. There is no role for which an anonymous complaint becomes named.
+  _viewer: Viewer,
 ): Omit<T, "userId"> & { userId: string | null } {
-  // Only the handler of record and institution-wide roles ever need identity,
-  // and even then not when the student asked to remain anonymous.
   const keepIdentity = !g.isAnonymous;
   return { ...g, userId: keepIdentity ? g.userId : null };
 }

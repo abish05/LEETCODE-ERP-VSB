@@ -105,6 +105,12 @@ enum AuditAction {
   ANNOUNCEMENT_PUBLISHED
   PERMISSION_UPDATED
   PERMISSION_OVERRIDE_CHANGED
+  DOCUMENT_UPLOADED
+  DOCUMENT_UPLOAD_FAILED
+  DOCUMENT_DOWNLOADED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  DOCUMENT_RECONCILED
 }
 
 enum PermissionScope {
@@ -284,6 +290,8 @@ model Admin {
   hostelsWarded              Hostel[]                   @relation("HostelWarden")
   grievancesAssigned         Grievance[]                @relation("GrievanceAssignee")
   grievanceUpdates           GrievanceUpdate[]          @relation("GrievanceUpdateAuthor")
+  documentsUploaded          DocumentAsset[]            @relation("DocumentUploader")
+  documentsVerified          DocumentAsset[]            @relation("DocumentVerifier")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -2530,4 +2538,113 @@ model DocumentRequest {
   @@index([status, requestedAt])
   @@index([userId])
   @@map("document_requests")
+}
+
+// ── Document storage (M5) ─────────────────────────────────────────────────
+
+enum DocumentOwnerType {
+  STUDENT
+  STAFF
+  INSTITUTION
+}
+
+enum DocumentUploadStatus {
+  PENDING
+  VALIDATING
+  PROCESSING
+  UPLOADING
+  STORED
+  FAILED
+}
+
+enum DocumentVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+/// Metadata for a document whose bytes live in Google Drive.
+///
+/// No column here holds file contents. Neon stores the reference, the
+/// checksum and the audit trail; Drive stores the bytes.
+model DocumentAsset {
+  id         String            @id @default(cuid())
+  ownerType  DocumentOwnerType
+  /// User or StaffProfile id, depending on ownerType. Null for institutional.
+  ownerId    String?
+  /// Denormalised for department-scoped access checks without a join.
+  department String?
+
+  documentType     String
+  originalFileName String
+  storedFileName   String
+  mimeType         String
+  originalFileSize Int
+  finalFileSize    Int
+
+  /// Never returned to a browser; downloads are proxied through the server.
+  driveFileId   String? @unique
+  driveFolderId String?
+
+  uploadStatus       DocumentUploadStatus       @default(PENDING)
+  verificationStatus DocumentVerificationStatus @default(UNVERIFIED)
+
+  /// SHA-256 of the bytes actually stored, for integrity checks.
+  checksum String
+
+  compressionOutcome String?
+  compressionRatio   Float?
+
+  /// Medical records, identity proofs and similar need the separate grant.
+  isSensitive Boolean @default(false)
+
+  uploadedById     String?
+  uploadedBy       Admin?   @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  /// Set when a student uploaded it themselves.
+  uploadedByUserId String?
+  uploadedAt       DateTime @default(now())
+
+  verifiedById    String?
+  verifiedBy      Admin?    @relation("DocumentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt      DateTime?
+  rejectionReason String?
+
+  academicYear String?
+  metadata     Json?
+
+  failureReason String?
+
+  accessLog DocumentAccessLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerType, ownerId])
+  @@index([documentType, academicYear])
+  @@index([uploadStatus])
+  @@index([department, documentType])
+  @@map("document_assets")
+}
+
+/// Every preview and download, allowed or denied.
+///
+/// Denials are the entries that matter: a run of them against one document is
+/// what an attempt to reach another student's records looks like.
+model DocumentAccessLog {
+  id         String        @id @default(cuid())
+  documentId String
+  document   DocumentAsset @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  /// "PREVIEW" | "DOWNLOAD" | "UPLOAD" | "VERIFY" | "REPLACE" | "TRASH"
+  action    String
+  allowed   Boolean
+  /// Admin id or student user id.
+  actorId   String?
+  actorKind String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([allowed, createdAt])
+  @@map("document_access_log")
 }
