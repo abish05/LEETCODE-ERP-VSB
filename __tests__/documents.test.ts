@@ -24,8 +24,8 @@ import {
   folderPathFor,
   isSensitiveDocumentType,
   storedFileNameFor,
-} from "../lib/documents/drive-folders";
-import { buildAssertion, readDriveConfig } from "../lib/documents/drive-client";
+} from "../lib/documents/storage-folders";
+import { readGraphConfig } from "../lib/documents/graph-client";
 
 const bytes = (...n: number[]) => new Uint8Array(n);
 const pad = (head: number[], len = 64) =>
@@ -304,51 +304,62 @@ describe("document access", () => {
     assert.ok(canAccessDocument(doc, { kind: "student", userId: "student-1" }).auditNote.length > 0);
   });
 
-  it("never hands a Drive identifier to a client", () => {
+  it("never hands a storage identifier to a client", () => {
     const shaped = toClientDocument({
       id: "d1",
       originalFileName: "marksheet.pdf",
-      driveFileId: "1AbCdEf",
-      driveFolderId: "1XyZ",
+      storageItemId: "01ABCDEF",
+      storageParentId: "b!siteDriveId",
     });
-    assert.equal("driveFileId" in shaped, false, "a Drive id in a response is a leaked document");
-    assert.equal("driveFolderId" in shaped, false);
+    assert.equal(
+      "storageItemId" in shaped,
+      false,
+      "a storage id in a response is a document fetchable without our access check",
+    );
+    assert.equal("storageParentId" in shaped, false);
     assert.equal(shaped.originalFileName, "marksheet.pdf");
   });
 });
 
-describe("drive configuration", () => {
+describe("Microsoft Graph configuration", () => {
   it("reports unconfigured rather than guessing", () => {
-    assert.equal(readDriveConfig({}), null);
-    assert.equal(readDriveConfig({ GOOGLE_DRIVE_CLIENT_EMAIL: "a@b.iam.gserviceaccount.com" }), null);
-  });
-
-  it("restores newlines in a key supplied through an environment variable", () => {
-    const config = readDriveConfig({
-      GOOGLE_DRIVE_CLIENT_EMAIL: "svc@project.iam.gserviceaccount.com",
-      GOOGLE_DRIVE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----\\n",
-    });
-    assert.ok(config);
-    assert.ok(config.privateKey.includes("\n"), "escaped newlines must be restored");
-    assert.equal(config.privateKey.includes("\\n"), false);
-  });
-
-  it("signs an assertion with the scope and audience Google requires", async () => {
-    const { generateKeyPairSync } = await import("node:crypto");
-    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    const pem = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
-
-    const jwt = buildAssertion(
-      { clientEmail: "svc@p.iam.gserviceaccount.com", privateKey: pem, sharedDriveId: null, rootFolderId: null },
-      1_700_000_000,
+    assert.equal(readGraphConfig({}), null);
+    assert.equal(
+      readGraphConfig({ GRAPH_TENANT_ID: "t", GRAPH_CLIENT_ID: "c" }),
+      null,
+      "a missing secret is not a usable configuration",
     );
-    const [header, claims, signature] = jwt.split(".");
-    assert.equal(JSON.parse(Buffer.from(header, "base64url").toString()).alg, "RS256");
+  });
 
-    const payload = JSON.parse(Buffer.from(claims, "base64url").toString());
-    assert.equal(payload.aud, "https://oauth2.googleapis.com/token");
-    assert.equal(payload.scope, "https://www.googleapis.com/auth/drive");
-    assert.equal(payload.exp - payload.iat, 3600);
-    assert.ok(signature.length > 0);
+  it("refuses a configuration with credentials but nowhere to write", () => {
+    assert.equal(
+      readGraphConfig({
+        GRAPH_TENANT_ID: "t",
+        GRAPH_CLIENT_ID: "c",
+        GRAPH_CLIENT_SECRET: "s",
+      }),
+      null,
+      "without a drive or site it would fall back to storage nobody owns",
+    );
+  });
+
+  it("accepts either a drive id or a site path", () => {
+    const base = { GRAPH_TENANT_ID: "t", GRAPH_CLIENT_ID: "c", GRAPH_CLIENT_SECRET: "s" };
+    assert.equal(readGraphConfig({ ...base, GRAPH_DRIVE_ID: "b!abc" })?.driveId, "b!abc");
+    assert.equal(
+      readGraphConfig({ ...base, GRAPH_SITE_PATH: "contoso.sharepoint.com:/sites/CU" })?.sitePath,
+      "contoso.sharepoint.com:/sites/CU",
+    );
+  });
+
+  it("prefers an explicit drive id over a site path", () => {
+    const cfg = readGraphConfig({
+      GRAPH_TENANT_ID: "t",
+      GRAPH_CLIENT_ID: "c",
+      GRAPH_CLIENT_SECRET: "s",
+      GRAPH_DRIVE_ID: "b!abc",
+      GRAPH_SITE_PATH: "contoso.sharepoint.com:/sites/CU",
+    });
+    assert.equal(cfg?.driveId, "b!abc", "an unambiguous id beats a lookup");
   });
 });

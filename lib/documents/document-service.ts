@@ -22,23 +22,24 @@ import {
 import {
   downloadFile,
   ensureFolderPath,
-  isDriveConfigured,
-  readDriveConfig,
+  isGraphConfigured,
+  readGraphConfig,
+  recycleFile,
+  resolveDriveId,
   statFile,
-  trashFile,
   uploadFile,
-} from "./drive-client";
+} from "./graph-client";
 import {
   folderPathFor,
   isSensitiveDocumentType,
   storedFileNameFor,
-} from "./drive-folders";
+} from "./storage-folders";
 
 /**
  * The upload pipeline, end to end:
  *
- *   validate → archive safety → compress (or keep original) → Drive upload
- *   → integrity verification → metadata registration
+ *   validate → archive safety → compress (or keep original) → SharePoint
+ *   upload → integrity verification → metadata registration
  *
  * A row is written before the upload and only reaches STORED once Drive has
  * confirmed the bytes, so a crash mid-pipeline leaves a FAILED row that can be
@@ -137,13 +138,13 @@ export async function storeDocument(
     select: { id: true },
   });
 
-  const config = readDriveConfig();
+  const config = readGraphConfig();
   if (!config) {
     await prisma.documentAsset.update({
       where: { id: asset.id },
       data: {
         uploadStatus: "FAILED",
-        failureReason: "Google Drive is not configured on this deployment.",
+        failureReason: "Document storage (Microsoft 365) is not configured on this deployment.",
       },
     });
     return {
@@ -154,8 +155,10 @@ export async function storeDocument(
   }
 
   try {
-    const folderId = await ensureFolderPath(
+    const driveId = await resolveDriveId(config);
+    const folderPath = await ensureFolderPath(
       config,
+      driveId,
       folderPathFor({
         documentType: request.documentType,
         academicYear: request.academicYear,
@@ -165,11 +168,11 @@ export async function storeDocument(
     );
 
     const uploaded = await uploadFile(config, {
+      driveId,
       bytes: finalBytes,
       fileName: storedFileName,
+      folderPath,
       mimeType,
-      folderId,
-      appProperties: { controlUnitDocumentId: asset.id },
     });
 
     // Drive reporting a different size than we sent means the stored object is
@@ -179,8 +182,8 @@ export async function storeDocument(
         where: { id: asset.id },
         data: {
           uploadStatus: "FAILED",
-          driveFileId: uploaded.driveFileId,
-          driveFolderId: uploaded.driveFolderId,
+          storageItemId: uploaded.itemId,
+          storageParentId: uploaded.driveId,
           failureReason: `Stored size ${uploaded.sizeBytes} does not match uploaded size ${finalBytes.length}.`,
         },
       });
@@ -194,8 +197,8 @@ export async function storeDocument(
     await prisma.documentAsset.update({
       where: { id: asset.id },
       data: {
-        driveFileId: uploaded.driveFileId,
-        driveFolderId: uploaded.driveFolderId,
+        storageItemId: uploaded.itemId,
+        storageParentId: uploaded.driveId,
         uploadStatus: "STORED",
       },
     });
@@ -240,7 +243,8 @@ export async function readDocument(
       department: true,
       documentType: true,
       isSensitive: true,
-      driveFileId: true,
+      storageItemId: true,
+      storageParentId: true,
       originalFileName: true,
       mimeType: true,
       uploadStatus: true,
@@ -277,16 +281,16 @@ export async function readDocument(
     return { ok: false, status: 403, message: decision.reason ?? "Not permitted." };
   }
 
-  if (doc.uploadStatus !== "STORED" || !doc.driveFileId) {
+  if (doc.uploadStatus !== "STORED" || !doc.storageItemId || !doc.storageParentId) {
     return { ok: false, status: 404, message: "Document is not available." };
   }
 
-  const config = readDriveConfig();
+  const config = readGraphConfig();
   if (!config) {
     return { ok: false, status: 503, message: "Document storage is not configured." };
   }
 
-  const { body } = await downloadFile(config, doc.driveFileId);
+  const { body } = await downloadFile(config, doc.storageParentId, doc.storageItemId);
   return {
     ok: true,
     stream: body,
@@ -306,14 +310,14 @@ export async function reconcileDocuments(limit = 100): Promise<{
   sizeMismatch: string[];
   trashedInDrive: string[];
 }> {
-  const config = readDriveConfig();
+  const config = readGraphConfig();
   if (!config) {
     return { checked: 0, missingInDrive: [], sizeMismatch: [], trashedInDrive: [] };
   }
 
   const rows = await prisma.documentAsset.findMany({
-    where: { uploadStatus: "STORED", driveFileId: { not: null } },
-    select: { id: true, driveFileId: true, finalFileSize: true },
+    where: { uploadStatus: "STORED", storageItemId: { not: null } },
+    select: { id: true, storageItemId: true, storageParentId: true, finalFileSize: true },
     orderBy: { updatedAt: "asc" },
     take: limit,
   });
@@ -324,9 +328,13 @@ export async function reconcileDocuments(limit = 100): Promise<{
 
   for (const row of rows) {
     try {
-      const stat = await statFile(config, row.driveFileId as string);
+      const stat = await statFile(
+        config,
+        row.storageParentId as string,
+        row.storageItemId as string,
+      );
       if (!stat.exists) missingInDrive.push(row.id);
-      else if (stat.trashed) trashedInDrive.push(row.id);
+      else if (stat.deleted) trashedInDrive.push(row.id);
       else if (stat.sizeBytes !== null && stat.sizeBytes !== row.finalFileSize) {
         sizeMismatch.push(row.id);
       }
@@ -339,4 +347,4 @@ export async function reconcileDocuments(limit = 100): Promise<{
   return { checked: rows.length, missingInDrive, sizeMismatch, trashedInDrive };
 }
 
-export { isDriveConfigured, trashFile };
+export { isGraphConfigured, recycleFile };

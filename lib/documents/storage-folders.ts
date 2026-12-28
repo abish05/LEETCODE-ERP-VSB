@@ -1,14 +1,14 @@
 /**
- * The institutional folder tree in Google Drive.
+ * The institutional folder tree in the SharePoint document library.
  *
  * Folder paths are derived from the document's own attributes rather than
  * supplied by a caller, so the same kind of document always lands in the same
  * place and no caller can write outside the tree by passing a path.
  */
 
-export const DRIVE_ROOT_FOLDER = "CONTROL UNIT - College ERP";
+export const STORAGE_ROOT_FOLDER = "CONTROL UNIT - College ERP";
 
-export const DRIVE_SECTIONS = [
+export const STORAGE_SECTIONS = [
   "Students",
   "Faculty & Staff",
   "Academics",
@@ -24,10 +24,10 @@ export const DRIVE_SECTIONS = [
   "Archive",
 ] as const;
 
-export type DriveSection = (typeof DRIVE_SECTIONS)[number];
+export type StorageSection = (typeof STORAGE_SECTIONS)[number];
 
 /** Which section a document type belongs in. */
-export const DOCUMENT_TYPE_SECTION: Readonly<Record<string, DriveSection>> = Object.freeze({
+export const DOCUMENT_TYPE_SECTION: Readonly<Record<string, StorageSection>> = Object.freeze({
   STUDENT_PHOTO: "Students",
   STUDENT_ID_PROOF: "Students",
   STUDENT_MARKSHEET: "Academics",
@@ -62,7 +62,7 @@ export function isSensitiveDocumentType(documentType: string): boolean {
 }
 
 /**
- * Only characters that are safe in a Drive folder name survive.
+ * Only characters that are safe in a SharePoint folder name survive.
  *
  * Runs of dots are collapsed to one. Drive addresses folders by id rather than
  * by path, so "_.._" could not traverse anything, but a folder name carrying
@@ -90,11 +90,11 @@ export interface FolderPathInput {
  * The folder path for a document, as an array of segments under the root.
  *
  * Grouping by academic year first keeps any single folder from growing without
- * bound, which Drive handles poorly and humans handle worse.
+ * bound, which SharePoint handles poorly and humans handle worse.
  */
 export function folderPathFor(input: FolderPathInput): string[] {
   const section = DOCUMENT_TYPE_SECTION[input.documentType] ?? "Administrative Records";
-  const path: string[] = [DRIVE_ROOT_FOLDER, section];
+  const path: string[] = [STORAGE_ROOT_FOLDER, section];
 
   if (input.academicYear) path.push(segment(input.academicYear));
   if (input.department) path.push(segment(input.department));

@@ -2608,8 +2608,13 @@ model DocumentAsset {
   finalFileSize    Int
 
   /// Never returned to a browser; downloads are proxied through the server.
-  driveFileId   String? @unique
-  driveFolderId String?
+  ///
+  /// Provider-neutral names mapped onto the original columns. The store is
+  /// SharePoint via Microsoft Graph, not Google Drive, but renaming a column
+  /// is a destructive migration and these hold opaque ids either way, so the
+  /// code reads correctly while the database is left untouched.
+  storageItemId   String? @unique @map("driveFileId")
+  storageParentId String? @map("driveFolderId")
 
   uploadStatus       DocumentUploadStatus       @default(PENDING)
   verificationStatus DocumentVerificationStatus @default(UNVERIFIED)
