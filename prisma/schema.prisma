@@ -374,11 +374,23 @@ model AuditArchive {
 /// repeated attempts against the same email without needing Redis.
 model LoginAttempt {
   id        String   @id @default(cuid())
-  /// Normalised (trimmed, lowercased) email that was attempted.
+  /// Normalised (trimmed, lowercased) email that was attempted, or
+  /// "account:<email>" / "address:<ip>" for portal sign-in throttling.
   key       String
   createdAt DateTime @default(now())
 
+  /// ADMIN or STUDENT, so one portal's failures cannot lock out the other.
+  /// Null on rows written by the student-activation throttle, which predates
+  /// this column and is scoped by its own key format.
+  portal    String?
+  /// Rows have always recorded failures only, so false is the correct default
+  /// for every existing row.
+  succeeded Boolean @default(false)
+  ipAddress String?
+  userAgent String?
+
   @@index([key, createdAt])
+  @@index([key, portal, createdAt])
   @@map("login_attempts")
 }
 

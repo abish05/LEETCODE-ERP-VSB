@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { authConfig } from "./auth.config";
 import { recordAuditLog } from "./lib/audit";
 import { createEntraPrismaAdapter } from "./lib/auth-adapter";
+import { checkLoginAllowed, recordLoginAttempt } from "./lib/login-throttle";
 import {
   extractTenantSegmentFromIssuer,
   formatEntraAccountKey,
@@ -409,6 +410,60 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         profile as Record<string, unknown> | undefined,
         getEntraConfig(),
       );
+
+      // Throttle repeated rejected sign-ins.
+      //
+      // This is NOT password protection: there is no password in this
+      // application, and Entra owns credential verification, lockout and MFA.
+      // What it limits is the cost of a rejected callback — each one runs
+      // several queries and writes an audit row — and it blunts account
+      // enumeration through the portal.
+      const attemptEmail = validation.ok
+        ? validation.claims.email
+        : (validation.email ?? null);
+      if (attemptEmail) {
+        const requestHeaders = await headers();
+        const attemptIp =
+          requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+        const throttlePortal = portal === "student" ? "STUDENT" : "ADMIN";
+
+        let throttle: Awaited<ReturnType<typeof checkLoginAllowed>> | null = null;
+        try {
+          throttle = await checkLoginAllowed({
+            email: attemptEmail,
+            ipAddress: attemptIp,
+            portal: throttlePortal,
+          });
+        } catch {
+          // Throttling must never be the reason a legitimate sign-in fails. If
+          // the counter cannot be read, the attempt proceeds and Entra's own
+          // protections still apply.
+          throttle = null;
+        }
+
+        if (throttle && !throttle.allowed) {
+          await recordAuditLog({
+            action: "LOGIN_DENIED_INVALID_CLAIMS",
+            targetEmail: attemptEmail,
+            metadata: {
+              reason: "throttled",
+              lockedForSeconds: throttle.lockedForSeconds,
+              portal: throttlePortal,
+            },
+          });
+          return "/access-denied?reason=too_many_attempts";
+        }
+
+        void recordLoginAttempt({
+          email: attemptEmail,
+          ipAddress: attemptIp,
+          userAgent: requestHeaders.get("user-agent"),
+          portal: throttlePortal,
+          succeeded: validation.ok,
+        }).catch(() => {
+          // Recording is best-effort; losing one row must not deny access.
+        });
+      }
 
       if (!validation.ok) {
         await recordAuditLog({
