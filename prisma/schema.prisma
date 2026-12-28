@@ -274,6 +274,12 @@ model Admin {
   regulationsApproved        AcademicRegulation[]       @relation("RegulationApprover")
   attendancePoliciesApproved AttendancePolicy[]         @relation("AttendancePolicyApprover")
   attendancePoliciesCreated  AttendancePolicy[]         @relation("AttendancePolicyCreator")
+  sessionsConducted          AcademicSession[]          @relation("SessionConductor")
+  subjectAttendanceMarked    SubjectAttendance[]        @relation("SubjectAttendanceMarker")
+  internalExamsCreated       InternalExam[]             @relation("InternalExamCreator")
+  examMarksEntered           ExamMark[]                 @relation("ExamMarkEnterer")
+  examMarksVerified          ExamMark[]                 @relation("ExamMarkVerifier")
+  resultsPublished           SemesterResult[]           @relation("ResultPublisher")
 
   @@unique([entraTenantId, entraOid])
   @@index([role])
@@ -420,6 +426,9 @@ model User {
   eventRegistrations    EventRegistration[]
   attendanceStagingRows AttendanceStagingRow[]
   attendanceDailies     AttendanceDaily[]
+  subjectAttendance     SubjectAttendance[]
+  examMarks             ExamMark[]
+  semesterResults       SemesterResult[]
 
   @@index([department])
   @@index([role])
@@ -895,6 +904,7 @@ model ODRequest {
   approvals         ODApproval[]
   documents         ODDocument[]
   attendanceDailies AttendanceDaily[]
+  subjectAttendance SubjectAttendance[]
 
   @@index([studentId, status])
   @@index([department, status])
@@ -1205,8 +1215,9 @@ model AcademicTerm {
   isActive       Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
-  classSubjects  ClassSubject[]
-  academicEvents AcademicEvent[]
+  classSubjects   ClassSubject[]
+  academicEvents  AcademicEvent[]
+  semesterResults SemesterResult[]
 
   @@unique([academicYearId, semesterNumber])
   @@index([isActive])
@@ -1223,6 +1234,7 @@ model Subject {
   createdAt  DateTime @default(now())
 
   classSubjects ClassSubject[]
+  arrearRecords ArrearRecord[]
 
   @@index([department])
   @@map("subjects")
@@ -1239,8 +1251,10 @@ model ClassSubject {
   facultyAdminId String?
   createdAt      DateTime     @default(now())
 
-  timetable TimetableEntry[]
-  resources LearningResource[]
+  timetable        TimetableEntry[]
+  resources        LearningResource[]
+  academicSessions AcademicSession[]
+  internalExams    InternalExam[]
 
   @@unique([classId, termId, subjectId])
   @@index([termId])
@@ -1248,13 +1262,14 @@ model ClassSubject {
 }
 
 model TimetableEntry {
-  id             String       @id @default(cuid())
-  classSubjectId String
-  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
-  dayOfWeek      Int // 1 (Mon) .. 7 (Sun)
-  startTime      String
-  endTime        String
-  room           String?
+  id               String            @id @default(cuid())
+  classSubjectId   String
+  classSubject     ClassSubject      @relation(fields: [classSubjectId], references: [id], onDelete: Cascade)
+  dayOfWeek        Int // 1 (Mon) .. 7 (Sun)
+  startTime        String
+  endTime          String
+  room             String?
+  academicSessions AcademicSession[]
 
   @@index([classSubjectId, dayOfWeek])
   @@map("timetable_entries")
@@ -1951,4 +1966,201 @@ model AttendancePolicy {
   @@index([status, effectiveFrom])
   @@index([department, year, status])
   @@map("attendance_policies")
+}
+
+// ── Conducted sessions, subject attendance & examinations (M4) ────────────
+
+enum SessionStatus {
+  SCHEDULED
+  HELD
+  CANCELLED
+  SUBSTITUTED
+  RESCHEDULED
+}
+
+enum SubjectAttendanceStatus {
+  PRESENT
+  ABSENT
+  ON_DUTY
+  MEDICAL_LEAVE
+  EXCUSED
+}
+
+enum ExamKind {
+  INTERNAL_1
+  INTERNAL_2
+  INTERNAL_3
+  MODEL
+  ASSIGNMENT
+  SEMINAR
+  LAB
+}
+
+enum MarkStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  PUBLISHED
+  REJECTED
+}
+
+/// A class that was actually conducted.
+///
+/// TimetableEntry says what was planned; this says what happened. Subject
+/// attendance is derived from these, never from campus entry/exit punches —
+/// a student inside the campus gate is not thereby present in a lecture.
+model AcademicSession {
+  id               String          @id @default(cuid())
+  classSubjectId   String
+  classSubject     ClassSubject    @relation(fields: [classSubjectId], references: [id], onDelete: Restrict)
+  /// Null when the session was ad hoc rather than from the timetable.
+  timetableEntryId String?
+  timetableEntry   TimetableEntry? @relation(fields: [timetableEntryId], references: [id], onDelete: SetNull)
+
+  sessionDate  DateTime      @db.Date
+  periodNumber Int
+  status       SessionStatus @default(SCHEDULED)
+  topic        String?
+
+  conductedById   String?
+  conductedBy     Admin?  @relation("SessionConductor", fields: [conductedById], references: [id], onDelete: SetNull)
+  /// Set when another member of staff took the class.
+  substituteForId String?
+
+  /// Why a session was cancelled or rescheduled — needed for reconciliation.
+  statusReason String?
+
+  /// Attendance is open for marking until it is locked by the class staff.
+  isLocked   Boolean   @default(false)
+  lockedAt   DateTime?
+  lockedById String?
+
+  attendance SubjectAttendance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([classSubjectId, sessionDate, periodNumber])
+  @@index([sessionDate, status])
+  @@index([classSubjectId, status])
+  @@map("academic_sessions")
+}
+
+/// Per-student attendance for one conducted session.
+model SubjectAttendance {
+  id        String          @id @default(cuid())
+  sessionId String
+  session   AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status      SubjectAttendanceStatus @default(ABSENT)
+  /// Set when an approved OD covers this session; the mark is not overwritten.
+  odRequestId String?
+  odRequest   ODRequest?              @relation(fields: [odRequestId], references: [id], onDelete: SetNull)
+
+  remarks    String?
+  markedById String?
+  markedBy   Admin?   @relation("SubjectAttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+  markedAt   DateTime @default(now())
+
+  @@unique([sessionId, userId])
+  @@index([userId, status])
+  @@map("subject_attendance")
+}
+
+/// An internal assessment for one subject in one class.
+model InternalExam {
+  id             String       @id @default(cuid())
+  classSubjectId String
+  classSubject   ClassSubject @relation(fields: [classSubjectId], references: [id], onDelete: Restrict)
+
+  kind      ExamKind
+  title     String
+  maxMarks  Float
+  /// Weight toward the internal total, as a fraction (0–1).
+  weightage Float     @default(0)
+  examDate  DateTime? @db.Date
+
+  status MarkStatus @default(DRAFT)
+
+  createdById String?
+  createdBy   Admin?     @relation("InternalExamCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  marks       ExamMark[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([classSubjectId, kind, title])
+  @@index([status, examDate])
+  @@map("internal_exams")
+}
+
+/// One student's mark, with an explicit verification step before publication.
+model ExamMark {
+  id     String       @id @default(cuid())
+  examId String
+  exam   InternalExam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Null means not yet assessed; 0 means assessed and scored zero. The
+  /// distinction matters for averages, so absence is never stored as a zero.
+  marksObtained Float?
+  isAbsent      Boolean @default(false)
+
+  status MarkStatus @default(DRAFT)
+
+  enteredById     String?
+  enteredBy       Admin?    @relation("ExamMarkEnterer", fields: [enteredById], references: [id], onDelete: SetNull)
+  enteredAt       DateTime  @default(now())
+  verifiedById    String?
+  verifiedBy      Admin?    @relation("ExamMarkVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt      DateTime?
+  /// Why a verifier sent a mark back; retained for audit.
+  rejectionReason String?
+
+  @@unique([examId, userId])
+  @@index([userId, status])
+  @@map("exam_marks")
+}
+
+/// Published semester outcome. Grades come from the regulation's bands —
+/// this system never invents a grading formula.
+model SemesterResult {
+  id     String       @id @default(cuid())
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  termId String
+  term   AcademicTerm @relation(fields: [termId], references: [id], onDelete: Restrict)
+
+  totalCredits  Float?
+  creditsEarned Float?
+  gpa           Float?
+  cgpa          Float?
+  status        MarkStatus @default(DRAFT)
+  publishedAt   DateTime?
+  publishedById String?
+  publishedBy   Admin?     @relation("ResultPublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+
+  arrears ArrearRecord[]
+
+  @@unique([userId, termId])
+  @@index([termId, status])
+  @@map("semester_results")
+}
+
+model ArrearRecord {
+  id        String         @id @default(cuid())
+  resultId  String
+  result    SemesterResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  /// How many attempts have been made at clearing this arrear.
+  attempts  Int            @default(1)
+  isCleared Boolean        @default(false)
+  clearedAt DateTime?
+
+  @@unique([resultId, subjectId])
+  @@index([isCleared])
+  @@map("arrear_records")
 }
