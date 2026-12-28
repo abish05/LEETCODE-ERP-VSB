@@ -142,12 +142,19 @@ export default proxy;
 export const config = {
   /**
    * Guard every page and API route except:
-   *  - /api/auth/*  → the Auth.js OIDC endpoints
-   *  - /api/sync    → called by GitHub Actions with CRON_SECRET or a session
-   *  - /api/health  → uptime probe
+   *  - /api/auth/*             → the Auth.js OIDC endpoints
+   *  - /api/sync               → GitHub Actions, with CRON_SECRET or a session
+   *  - /api/health             → uptime probe
+   *  - /api/attendance/agent/* → the on-campus Windows agent
    *  - Next.js internals and static assets
+   *
+   * The agent has no browser, no Entra identity and no session cookie, so the
+   * portal gate can only ever reject it. Each agent route authenticates itself
+   * against ATTENDANCE_AGENT_SECRET with a timing-safe comparison and fails
+   * closed when the secret is unset or too short — the same arrangement
+   * /api/sync already uses for CRON_SECRET.
    */
   matcher: [
-    "/((?!api/auth|api/sync|api/health|_next/static|_next/image|_vercel/|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
+    "/((?!api/auth|api/sync|api/health|api/attendance/agent|_next/static|_next/image|_vercel/|favicon.ico|logo.png|logo.svg|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|woff|woff2|ttf)$).*)",
   ],
 };

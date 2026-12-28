@@ -122,41 +122,45 @@ export async function POST(request: NextRequest) {
     const meta = await getRequestMetadata();
     const expiry = expiresAt ? new Date(expiresAt) : null;
 
-    await prisma.$transaction(async (tx) => {
-      for (const perm of perms) {
-        // Supersede any live grant for the same key so history stays append-only.
-        await tx.adminPermissionOverride.updateMany({
-          where: { adminId, permissionId: perm.id, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
+    // Batched rather than looped. A bundle carries several permissions, and a
+    // per-permission loop meant three sequential round trips each — 21 for the
+    // OS Office bundle — which exceeds Prisma's 5s interactive-transaction
+    // timeout over a pooled connection and fails with "Transaction not found".
+    // Three statements do the same work regardless of bundle size.
+    const permissionIds = perms.map((perm) => perm.id);
+    const revokedAt = new Date();
 
-        await tx.adminPermissionOverride.create({
-          data: {
-            adminId,
-            permissionId: perm.id,
-            granted: true,
-            scope,
-            reason,
-            expiresAt: expiry,
-            grantedById: actor.id,
-          },
-        });
-
-        await tx.permissionChangeAudit.create({
-          data: {
-            actorId: actor.id,
-            actorEmail: actor.email,
-            actorRole: actor.role,
-            targetAdminId: adminId,
-            permissionKey: perm.key,
-            newGrant: true,
-            newScope: scope,
-            reason,
-            ipAddress: meta.ipAddress,
-          },
-        });
-      }
-    });
+    await prisma.$transaction([
+      // Supersede any live grant for these keys so history stays append-only.
+      prisma.adminPermissionOverride.updateMany({
+        where: { adminId, permissionId: { in: permissionIds }, revokedAt: null },
+        data: { revokedAt },
+      }),
+      prisma.adminPermissionOverride.createMany({
+        data: perms.map((perm) => ({
+          adminId,
+          permissionId: perm.id,
+          granted: true,
+          scope,
+          reason,
+          expiresAt: expiry,
+          grantedById: actor.id,
+        })),
+      }),
+      prisma.permissionChangeAudit.createMany({
+        data: perms.map((perm) => ({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          targetAdminId: adminId,
+          permissionKey: perm.key,
+          newGrant: true,
+          newScope: scope,
+          reason,
+          ipAddress: meta.ipAddress,
+        })),
+      }),
+    ]);
 
     invalidateAdminPermissionCache(adminId);
 
