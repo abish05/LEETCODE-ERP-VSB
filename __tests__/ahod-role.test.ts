@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
@@ -150,9 +152,66 @@ describe("AHOD — OD approval at stage 3", () => {
     assert.equal(r.ok, false);
   });
 
+  it("may act on a request routed to its own department's HOD", () => {
+    // The HOD post is held by the HOD alone, so every request in the
+    // department carries that HOD's id. Without this, the Assistant's stage-3
+    // authority would be authority on paper only.
+    const r = resolveODDecisionTransition({
+      ...base,
+      actorRole: "AHOD",
+      actorId: "admin_ahod",
+      assignedHodId: "admin_hod",
+    });
+    assert.equal(r.ok, true);
+    assert.equal(r.ok && r.stage, "HOD");
+  });
+
+  it("still cannot reach a request from another department", () => {
+    // Being an Assistant is not a way around the department boundary.
+    const r = resolveODDecisionTransition({
+      ...base,
+      actorRole: "AHOD",
+      actorDepartment: "ECE",
+      assignedHodId: "admin_hod",
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.ok === false && r.status, 403);
+  });
+
+  it("a HOD who is not the assigned approver is still refused", () => {
+    // The relaxation is for the Assistant only; it must not widen to every HOD.
+    const r = resolveODDecisionTransition({
+      ...base,
+      actorRole: "HOD",
+      actorId: "admin_other_hod",
+      assignedHodId: "admin_hod",
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.ok === false && r.status, 403);
+  });
+
   it("STAFF still cannot approve at stage 3", () => {
     const r = resolveODDecisionTransition({ ...base, actorRole: "STAFF" });
     assert.equal(r.ok, false);
     assert.equal(r.ok === false && r.status, 403);
+  });
+});
+
+describe("the department HOD post", () => {
+  it("can be held by a HOD only — AHOD is a deputy, not the head", () => {
+    const src = readFileSync(
+      join(process.cwd(), "app/api/management/departments/hods/route.ts"),
+      "utf8",
+    );
+    // The candidate list and the assignment guard must stay HOD-only. The
+    // route's read access may include AHOD — viewing who holds the post is not
+    // holding it — and writing is Super Admin only regardless.
+    assert.match(src, /where:\s*\{\s*role:\s*"HOD",\s*isActive:\s*true\s*\}/);
+    assert.match(src, /if\s*\(target\.role\s*!==\s*"HOD"\)/);
+    assert.ok(
+      !/role:\s*\{\s*in:\s*\[[^\]]*AHOD/.test(src),
+      "the candidate query must not widen to AHOD",
+    );
+    assert.match(src, /requireSuperAdmin\(/, "assigning the post stays Super Admin only");
   });
 });

@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
         }),
         admin.role === "SUPER_ADMIN" || admin.role === "ADMIN"
           ? prisma.admin.findMany({
-              where: { role: { in: ["HOD", "AHOD"] }, isActive: true },
+              where: { role: "HOD", isActive: true },
               select: { id: true, name: true, email: true, department: true },
               orderBy: { name: "asc" },
             })
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     if (!target || !target.isActive) {
       return notFound("Target HOD administrator account not found or inactive.");
     }
-    if (target.role !== "HOD" && target.role !== "AHOD") {
+    if (target.role !== "HOD") {
       return badRequest("Only an active administrator with role HOD can be assigned as department HOD.");
     }
 
