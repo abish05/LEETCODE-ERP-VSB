@@ -38,6 +38,12 @@ const BULK_COLUMN_TYPES = {
   githubUrl: "text",
   linkedinUrl: "text",
   status: '"UserStatus"',
+  idCardNo: "text",
+  // The column is DATE; the planner carries the value as ISO "YYYY-MM-DD"
+  // text, so the cast happens here rather than through a JS Date that would
+  // drag the server's timezone into it.
+  dateOfBirth: "date",
+  phone: "text",
 } as const;
 
 type BulkColumnKey = keyof typeof BULK_COLUMN_TYPES;
@@ -190,6 +196,9 @@ function toSnapshot(
     githubUrl: string | null;
     linkedinUrl: string | null;
     status: "ACTIVE" | "INACTIVE" | "INVALID_PROFILE";
+    idCardNo: string | null;
+    dateOfBirth: Date | null;
+    phone: string | null;
     studentAccount: { verifiedEmail: string | null; entraOid: string | null } | null;
   },
 ): ExistingUserSnapshot {
@@ -206,6 +215,11 @@ function toSnapshot(
     githubUrl: u.githubUrl,
     linkedinUrl: u.linkedinUrl,
     status: u.status,
+    idCardNo: u.idCardNo,
+    // Compared as ISO text, never as a Date, so an existing value and an
+    // incoming cell cannot differ only by the server's timezone.
+    dateOfBirth: u.dateOfBirth ? u.dateOfBirth.toISOString().slice(0, 10) : null,
+    phone: u.phone,
     hasBoundStudentEmail: Boolean(
       u.studentAccount?.entraOid && u.studentAccount?.verifiedEmail,
     ),
@@ -264,6 +278,9 @@ export async function POST(request: NextRequest) {
     const emails = parsed.valid
       .map((r) => r.email)
       .filter((e): e is string => Boolean(e));
+    const idCardNos = parsed.valid
+      .map((r) => r.idCardNo)
+      .filter((c): c is string => Boolean(c));
 
     const existingRows =
       registerNos.length === 0
@@ -277,6 +294,12 @@ export async function POST(request: NextRequest) {
                   : []),
                 ...(emails.length > 0
                   ? [{ email: { in: emails, mode: "insensitive" as const } }]
+                  : []),
+                // Fetch whoever already holds an ID card number in this file,
+                // so the planner can name the clash instead of the database
+                // rejecting the write.
+                ...(idCardNos.length > 0
+                  ? [{ idCardNo: { in: idCardNos, mode: "insensitive" as const } }]
                   : []),
               ],
             },
@@ -293,6 +316,9 @@ export async function POST(request: NextRequest) {
               githubUrl: true,
               linkedinUrl: true,
               status: true,
+              idCardNo: true,
+              dateOfBirth: true,
+              phone: true,
               studentAccount: {
                 select: { verifiedEmail: true, entraOid: true },
               },
@@ -302,12 +328,14 @@ export async function POST(request: NextRequest) {
     const existingByRegisterNo = new Map<string, ExistingUserSnapshot>();
     const existingByUsername = new Map<string, ExistingUserSnapshot>();
     const existingByEmail = new Map<string, ExistingUserSnapshot>();
+    const existingByIdCardNo = new Map<string, ExistingUserSnapshot>();
 
     for (const row of existingRows) {
       const snap = toSnapshot(row);
       existingByRegisterNo.set(snap.registerNo.toUpperCase(), snap);
       existingByUsername.set(snap.leetcodeUsername.toLowerCase(), snap);
       if (snap.email) existingByEmail.set(snap.email.toLowerCase(), snap);
+      if (snap.idCardNo) existingByIdCardNo.set(snap.idCardNo.toUpperCase(), snap);
     }
 
     const plan = computeUserMergePlan({
@@ -315,6 +343,7 @@ export async function POST(request: NextRequest) {
       existingByRegisterNo,
       existingByUsername,
       existingByEmail,
+      existingByIdCardNo,
       mode,
       allowSensitiveOverwrite,
       parserIssues: parsed.issues,
@@ -422,7 +451,16 @@ export async function POST(request: NextRequest) {
         await prisma.$transaction(async (tx) => {
           if (creates.length > 0) {
             const res = await tx.user.createMany({
-              data: creates.map((c) => c.createData!),
+              data: creates.map((c) => {
+                const { dateOfBirth, ...rest } = c.createData!;
+                return {
+                  ...rest,
+                  // The planner carries the date as ISO "YYYY-MM-DD".
+                  // Parsing it as UTC midnight keeps the stored DATE equal to
+                  // what the spreadsheet said, whatever the server's zone.
+                  dateOfBirth: dateOfBirth ? new Date(`${dateOfBirth}T00:00:00Z`) : null,
+                };
+              }),
             });
             txCreated = res.count;
           }

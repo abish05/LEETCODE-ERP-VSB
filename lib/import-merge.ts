@@ -17,7 +17,10 @@ export type MergeFieldName =
   | "email"
   | "githubUrl"
   | "linkedinUrl"
-  | "status";
+  | "status"
+  | "idCardNo"
+  | "dateOfBirth"
+  | "phone";
 
 export interface IncomingUserRow {
   rowNumber: number;
@@ -32,6 +35,10 @@ export interface IncomingUserRow {
   githubUrl: string | null;
   linkedinUrl: string | null;
   status: UserStatus | null;
+  idCardNo: string | null;
+  /** ISO `YYYY-MM-DD`. */
+  dateOfBirth: string | null;
+  phone: string | null;
 }
 
 export interface ExistingUserSnapshot {
@@ -47,6 +54,10 @@ export interface ExistingUserSnapshot {
   githubUrl: string | null;
   linkedinUrl: string | null;
   status: UserStatus;
+  idCardNo: string | null;
+  /** ISO `YYYY-MM-DD`, so comparison never depends on a timezone. */
+  dateOfBirth: string | null;
+  phone: string | null;
   /** True when StudentAccount has already bound a verified M365 email. */
   hasBoundStudentEmail?: boolean;
 }
@@ -84,6 +95,9 @@ export interface PlannedRow {
     githubUrl: string | null;
     linkedinUrl: string | null;
     status: UserStatus;
+    idCardNo: string | null;
+    dateOfBirth: string | null;
+    phone: string | null;
   };
   updateData?: Partial<Record<MergeFieldName, string | null>>;
   diffs: FieldDiff[];
@@ -110,6 +124,13 @@ const ALWAYS_SENSITIVE: ReadonlySet<MergeFieldName> = new Set([
   // Flipping a real person to INACTIVE removes them from every report and
   // every sync. That is not something a stray spreadsheet cell should do.
   "status",
+  // Personal details. Filling a blank one is routine; replacing a stored
+  // date of birth, phone number or ID card number means the record was
+  // wrong before or is being corrupted now, and either way a human should
+  // look at it rather than a spreadsheet deciding silently.
+  "idCardNo",
+  "dateOfBirth",
+  "phone",
 ]);
 
 function isEmpty(value: string | null | undefined): boolean {
@@ -124,7 +145,8 @@ function normalizeCompare(field: MergeFieldName, value: string | null | undefine
     field === "department" ||
     field === "section" ||
     field === "role" ||
-    field === "status"
+    field === "status" ||
+    field === "idCardNo"
   ) {
     return trimmed.toUpperCase();
   }
@@ -148,6 +170,9 @@ const MERGE_FIELDS: readonly MergeFieldName[] = [
   "githubUrl",
   "linkedinUrl",
   "status",
+  "idCardNo",
+  "dateOfBirth",
+  "phone",
 ];
 
 /**
@@ -159,6 +184,8 @@ export function computeUserMergePlan(params: {
   existingByRegisterNo: Map<string, ExistingUserSnapshot>;
   existingByUsername: Map<string, ExistingUserSnapshot>;
   existingByEmail?: Map<string, ExistingUserSnapshot>;
+  /** Keyed by upper-cased ID card number. */
+  existingByIdCardNo?: Map<string, ExistingUserSnapshot>;
   mode: ImportMode;
   allowSensitiveOverwrite: boolean;
   parserIssues?: RowIssueLike[];
@@ -172,6 +199,7 @@ export function computeUserMergePlan(params: {
     existingByRegisterNo,
     existingByUsername,
     existingByEmail,
+    existingByIdCardNo,
     mode,
     allowSensitiveOverwrite,
     parserIssues = [],
@@ -181,6 +209,7 @@ export function computeUserMergePlan(params: {
   const issues: RowIssueLike[] = [...parserIssues];
   const claimedUsernames = new Map<string, string>(); // lower username -> registerNo
   const claimedEmails = new Map<string, string>(); // lower email -> registerNo
+  const claimedIdCards = new Map<string, string>(); // upper ID card -> registerNo
   const changedFieldCounts: Record<string, number> = {};
 
   let toCreate = 0;
@@ -217,6 +246,37 @@ export function computeUserMergePlan(params: {
         });
         continue;
       }
+    }
+
+    // Guard cross-user ID card collision. The column is unique in the
+    // database, so without this the whole chunk's write fails with a
+    // constraint error naming no row; here the offending row is named and
+    // every other row still lands.
+    if (row.idCardNo) {
+      const cardKey = row.idCardNo.toUpperCase();
+      const cardOwner = existingByIdCardNo?.get(cardKey);
+      if (cardOwner && (!existing || cardOwner.id !== existing.id)) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          registerNo: row.registerNo,
+          leetcodeUsername: row.leetcodeUsername ?? "",
+          reason: `ID card number ${row.idCardNo} is already assigned to ${cardOwner.registerNo}`,
+          kind: "duplicate",
+        });
+        continue;
+      }
+      const cardBatchOwner = claimedIdCards.get(cardKey);
+      if (cardBatchOwner && cardBatchOwner !== row.registerNo) {
+        issues.push({
+          rowNumber: row.rowNumber,
+          registerNo: row.registerNo,
+          leetcodeUsername: row.leetcodeUsername ?? "",
+          reason: `ID card number ${row.idCardNo} conflicts with row for ${cardBatchOwner}`,
+          kind: "duplicate",
+        });
+        continue;
+      }
+      claimedIdCards.set(cardKey, row.registerNo);
     }
 
     // Guard cross-user email collision when email is supplied.
@@ -278,6 +338,9 @@ export function computeUserMergePlan(params: {
         // A new row with no Status cell is an active user — matching the
         // column default rather than inventing a state the sheet never gave.
         status: row.status ?? "ACTIVE",
+        idCardNo: row.idCardNo,
+        dateOfBirth: row.dateOfBirth,
+        phone: row.phone,
       };
       claimedUsernames.set(createData.leetcodeUsername.toLowerCase(), row.registerNo);
       if (createData.email) claimedEmails.set(createData.email, row.registerNo);

@@ -38,6 +38,9 @@ export async function GET(_request: NextRequest, { params }: Context) {
         githubUrl: true,
         linkedinUrl: true,
         email: true,
+        idCardNo: true,
+        dateOfBirth: true,
+        phone: true,
         studentAccount: {
           select: {
             status: true,
@@ -288,6 +291,13 @@ export async function GET(_request: NextRequest, { params }: Context) {
         lastLoginAt: user.studentAccount?.lastLoginAt?.toISOString() ?? null,
         activatedAt: user.studentAccount?.activatedAt?.toISOString() ?? null,
         bio: user.bio ?? null,
+        idCardNo: user.idCardNo ?? null,
+        // Date only, never a timestamp: a birth date has no time of day, and
+        // sending one would let a timezone shift it by a day in the browser.
+        dateOfBirth: user.dateOfBirth
+          ? user.dateOfBirth.toISOString().slice(0, 10)
+          : null,
+        phone: user.phone ?? null,
         githubUrl: safeHref(user.githubUrl),
         linkedinUrl: safeHref(user.linkedinUrl),
         classLabel: activeMembership?.class.label ?? null,

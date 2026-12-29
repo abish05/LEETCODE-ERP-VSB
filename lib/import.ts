@@ -28,6 +28,12 @@ export interface ParsedRow {
   status: UserStatus | null;
   /** Not a User field — picks the academic year whose class the row enrols into. */
   academicYear: string | null;
+  /** The college ID card number, distinct from registerNo. */
+  idCardNo: string | null;
+  /** ISO `YYYY-MM-DD`, or null when absent. */
+  dateOfBirth: string | null;
+  /** Ten digits, country code and separators already stripped. */
+  phone: string | null;
 }
 
 export interface RowIssue {
@@ -109,6 +115,91 @@ function parseAcademicYear(value: string): string | null {
   return raw.replace(/[\u2013\u2014]/g, "-").replace(/\s*-\s*/g, "-").slice(0, 32);
 }
 
+/**
+ * Accepts what people actually type. Excel hands us a Date when the cell is
+ * date-formatted (cellDates), but CSV and text-formatted cells arrive as
+ * strings, and in India those are written day-first.
+ *
+ * Day-first is assumed for the ambiguous "03/04/2005" case, because that is
+ * the local convention and the template says so. A date that cannot be read,
+ * or that is not a plausible birth date, is rejected rather than guessed —
+ * a wrong date of birth on a real student is worse than a blank one.
+ */
+function parseDateOfBirth(value: string): { date: string | null; error?: string } {
+  const raw = value.trim();
+  if (!raw || raw === "-" || raw === "—") return { date: null };
+
+  let y: number, m: number, d: number;
+
+  const iso = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  const dmy = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+
+  if (iso) {
+    y = Number(iso[1]);
+    m = Number(iso[2]);
+    d = Number(iso[3]);
+  } else if (dmy) {
+    d = Number(dmy[1]);
+    m = Number(dmy[2]);
+    y = Number(dmy[3]);
+    // A two-digit year in a birth date is last century far more often than
+    // this one: "05" is 2005, but "85" is 1985.
+    if (y < 100) y += y <= 30 ? 2000 : 1900;
+  } else {
+    return { date: null, error: `Date of birth "${raw}" is not a date we can read (use DD/MM/YYYY)` };
+  }
+
+  if (m < 1 || m > 12 || d < 1 || d > 31) {
+    return { date: null, error: `Date of birth "${raw}" is not a real date` };
+  }
+
+  // Round-trip through UTC so a day that does not exist (31 February) is
+  // caught instead of silently rolling into the next month.
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  if (
+    parsed.getUTCFullYear() !== y ||
+    parsed.getUTCMonth() !== m - 1 ||
+    parsed.getUTCDate() !== d
+  ) {
+    return { date: null, error: `Date of birth "${raw}" is not a real date` };
+  }
+
+  const year = parsed.getUTCFullYear();
+  if (parsed.getTime() > Date.now()) {
+    return { date: null, error: `Date of birth "${raw}" is in the future` };
+  }
+  if (year < 1900) {
+    return { date: null, error: `Date of birth "${raw}" is before 1900` };
+  }
+
+  return { date: parsed.toISOString().slice(0, 10) };
+}
+
+/**
+ * Normalises to ten digits so "+91 98765 43210", "09876543210" and
+ * "98765-43210" cannot be stored as three different numbers for one person.
+ */
+function parsePhone(value: string): { phone: string | null; error?: string } {
+  const raw = value.trim();
+  if (!raw || raw === "-" || raw === "—") return { phone: null };
+
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+
+  if (digits.length !== 10) {
+    return { phone: null, error: `Phone number "${raw}" is not 10 digits` };
+  }
+  return { phone: digits };
+}
+
+/** The number on the college ID card. Case-folded so lookups are stable. */
+function parseIdCardNo(value: string): string | null {
+  const raw = value.trim().toUpperCase();
+  if (!raw || raw === "-" || raw === "—") return null;
+  return raw;
+}
+
 function parseSection(value: string): string | null {
   const raw = value.trim();
   if (!raw || raw === "-" || raw === "—" || raw.toLowerCase() === "na") {
@@ -174,7 +265,13 @@ export function parseSpreadsheet(
   // We match highly specific fields first before generic words like "name" or "role".
   const priorityFields: (keyof typeof IMPORT_COLUMNS)[] = [
     "leetcodeUsername",
+    // Must precede "registerNo": its aliases contain "roll no" and "id no",
+    // which registerNo would claim by substring, swallowing the ID card
+    // column and leaving the register number unread.
+    "idCardNo",
     "registerNo",
+    "dateOfBirth",
+    "phone",
     "email",
     "githubUrl",
     "linkedinUrl",
@@ -288,6 +385,7 @@ export function parseSpreadsheet(
 
   const seenRegisterNos = new Set<string>();
   const seenUsernames = new Set<string>();
+  const seenIdCardNos = new Set<string>();
 
   for (let r = headerRowIdx + 1; r < rawMatrix.length; r++) {
     const row = rawMatrix[r];
@@ -387,6 +485,33 @@ export function parseSpreadsheet(
       continue;
     }
 
+    const dob = parseDateOfBirth(get(row, "dateOfBirth"));
+    if (dob.error) {
+      reject(dob.error);
+      continue;
+    }
+
+    const tel = parsePhone(get(row, "phone"));
+    if (tel.error) {
+      reject(tel.error);
+      continue;
+    }
+
+    const idCardNo = parseIdCardNo(get(row, "idCardNo"));
+    if (idCardNo) {
+      // The column is unique in the database, so a repeat inside one file
+      // would fail the whole write. Catch it here where the row number can
+      // be named instead.
+      if (seenIdCardNos.has(idCardNo)) {
+        reject(
+          `ID card number ${idCardNo} appears more than once in this file`,
+          "duplicate",
+        );
+        continue;
+      }
+      seenIdCardNos.add(idCardNo);
+    }
+
     valid.push({
       rowNumber,
       registerNo,
@@ -401,6 +526,9 @@ export function parseSpreadsheet(
       linkedinUrl,
       status: parseStatus(get(row, "status")),
       academicYear: parseAcademicYear(get(row, "academicYear")),
+      idCardNo,
+      dateOfBirth: dob.date,
+      phone: tel.phone,
     });
   }
 
@@ -449,6 +577,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
       "LinkedIn URL": "https://www.linkedin.com/in/abish05",
       Status: "Active",
       "Academic Year": activeYear,
+      "ID Card Roll No": "VSB23CS001",
+      "Date of Birth": "14/03/2005",
+      "Phone Number": "9876543210",
     },
     {
       "Register No": "723724205012",
@@ -463,6 +594,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
       "LinkedIn URL": "",
       Status: "",
       "Academic Year": "",
+      "ID Card Roll No": "VSB24IT012",
+      "Date of Birth": "02/09/2007",
+      "Phone Number": "9876501234",
     },
     {
       "Register No": "723724106045",
@@ -477,6 +611,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
       "LinkedIn URL": "",
       Status: "",
       "Academic Year": "",
+      "ID Card Roll No": "VSB24EC045",
+      "Date of Birth": "",
+      "Phone Number": "",
     },
     {
       "Register No": "723723104099",
@@ -491,6 +628,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
       "LinkedIn URL": "",
       Status: "Inactive",
       "Academic Year": "",
+      "ID Card Roll No": "",
+      "Date of Birth": "",
+      "Phone Number": "",
     },
     {
       "Register No": "1001",
@@ -505,6 +645,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
       "LinkedIn URL": "",
       Status: "Active",
       "Academic Year": "",
+      "ID Card Roll No": "VSBSTAFF1001",
+      "Date of Birth": "21/06/1979",
+      "Phone Number": "9843012345",
     },
   ];
 
@@ -524,6 +667,9 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
     { wch: 34 },
     { wch: 12 },
     { wch: 16 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 16 },
   ];
   // Freeze the header row so it stays visible over 1,500 rows.
   sheet["!freeze"] = { xSplit: "0", ySplit: "1" };
@@ -541,9 +687,12 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
     { Field: "LinkedIn URL", Required: "Optional", Notes: "Full https://www.linkedin.com/in/<handle> profile URL." },
     { Field: "Status", Required: "Optional", Notes: "Active or Inactive. Blank leaves an existing user's status untouched; a new row defaults to Active. Inactive hides the user from reports and stops their LeetCode sync - use it for students who have left." },
     { Field: "Academic Year", Required: "Optional", Notes: `Which year's class to enrol into, e.g. ${activeYear || "2023-2027"}. Blank uses the active academic year. See the Reference sheet.` },
+    { Field: "ID Card Roll No", Required: "Optional", Notes: "The number printed on the college ID card. This is NOT the Register No - keep both columns. Must be unique: if two rows carry the same one, the second is rejected and named in the preview." },
+    { Field: "Date of Birth", Required: "Optional", Notes: "Day first: DD/MM/YYYY (e.g. 14/03/2005). DD-MM-YYYY and YYYY-MM-DD are also accepted. A date that cannot be read, or that is in the future, rejects the row rather than being guessed." },
+    { Field: "Phone Number", Required: "Optional", Notes: "10 digits. +91, a leading 0, spaces and dashes are all fine and are stripped - 9876543210, +91 98765 43210 and 098765-43210 are stored identically. Anything that is not 10 digits rejects the row." },
     { Field: "", Required: "", Notes: "" },
     { Field: "HOW MATCHING WORKS", Required: "", Notes: "Rows are matched on Register No, then LeetCode Username, then Email. Pick an import mode on the Import page: Add only, Fill missing fields, or Update provided fields." },
-    { Field: "SENSITIVE FIELDS", Required: "", Notes: "Department, Role, LeetCode Username and Status are never overwritten silently. Changes to them are listed in the preview and only applied if you tick 'allow sensitive overwrite'." },
+    { Field: "SENSITIVE FIELDS", Required: "", Notes: "Department, Role, LeetCode Username, Status, ID Card Roll No, Date of Birth and Phone Number are never overwritten silently. Changes to them are listed in the preview and only applied if you tick 'allow sensitive overwrite'." },
     { Field: "CLASS ENROLMENT", Required: "", Notes: "Department + Year + Section together place a student in a class. Missing classes are created automatically. Changing a student's section moves them and closes the old membership - the history is kept." },
     { Field: "PREVIEW FIRST", Required: "", Notes: "Always use Preview before Import. It writes nothing and shows exactly what would change, including which rows cannot be placed in a class." },
   ]);
@@ -559,6 +708,8 @@ export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
     { Type: "Role", Value: "Staff", Notes: "No Year, Section or class enrolment." },
     { Type: "Status", Value: "Active", Notes: "Included in reports and synced." },
     { Type: "Status", Value: "Inactive", Notes: "Hidden from reports; not synced." },
+    { Type: "Date of Birth", Value: "14/03/2005", Notes: "Day first. 14-03-2005 and 2005-03-14 also work." },
+    { Type: "Phone Number", Value: "9876543210", Notes: "10 digits. +91 and a leading 0 are stripped." },
   ];
 
   if (context.academicYears?.length) {

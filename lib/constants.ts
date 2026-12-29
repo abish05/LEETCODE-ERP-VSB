@@ -130,6 +130,48 @@ export const IMPORT_COLUMNS = {
   githubUrl: ["github url", "github link", "github profile", "github id", "github"],
   linkedinUrl: ["linkedin url", "linkedin link", "linkedin profile", "linkedin"],
   status: ["status", "user status", "account status", "active", "state"],
+  /// Must be matched BEFORE registerNo: several of its aliases contain
+  /// "roll no" and "id no", which registerNo would otherwise claim by
+  /// substring and leave the ID card column unread.
+  idCardNo: [
+    "id card roll no",
+    "id card roll number",
+    "id card no",
+    "id card number",
+    "idcardno",
+    "id card",
+    "card no",
+    "card number",
+    "college id no",
+    "college id",
+    "biometric id",
+    "biometric no",
+    "punch id",
+    "punch no",
+    "employee code",
+    "emp code",
+  ],
+  dateOfBirth: [
+    "date of birth",
+    "dateofbirth",
+    "birth date",
+    "birthdate",
+    "dob",
+    "d.o.b",
+    "born on",
+  ],
+  phone: [
+    "phone number",
+    "phone no",
+    "mobile number",
+    "mobile no",
+    "contact number",
+    "contact no",
+    "phone",
+    "mobile",
+    "contact",
+    "cell",
+  ],
   /// Not a User field. Chooses which academic year's classes a row enrols into;
   /// blank means the active academic year.
   academicYear: [
@@ -155,4 +197,7 @@ export const IMPORT_TEMPLATE_HEADERS = [
   "LinkedIn URL",
   "Status",
   "Academic Year",
+  "ID Card Roll No",
+  "Date of Birth",
+  "Phone Number",
 ] as const;
