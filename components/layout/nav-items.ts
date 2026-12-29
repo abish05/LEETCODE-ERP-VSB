@@ -1,6 +1,9 @@
 import {
   BarChart3,
+  BedDouble,
   Bell,
+  BookMarked,
+  Bus,
   CalendarCheck,
   RefreshCw,
   Building2,
@@ -15,8 +18,10 @@ import {
   Trophy,
   Upload,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { PLANNED_MODULE_ROLES } from "@/lib/roles";
 import type { AdminRole } from "@/lib/roles";
 
 export interface NavItem {
@@ -27,6 +32,12 @@ export interface NavItem {
   deep?: boolean;
   /** Restrict nav visibility to these roles. Undefined = all authenticated roles. */
   allowedRoles?: readonly AdminRole[];
+  /**
+   * The module is planned but not built. The link still resolves — it opens a
+   * page that says so — and the nav marks it, so nobody mistakes an empty
+   * screen for "no records".
+   */
+  comingSoon?: boolean;
 }
 
 export interface NavSection {
@@ -98,6 +109,39 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Staff",
         icon: GraduationCap,
         allowedRoles: ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
+      },
+    ],
+  },
+  {
+    heading: "Campus Services",
+    items: [
+      {
+        href: "/library",
+        label: "Library",
+        icon: BookMarked,
+        comingSoon: true,
+        allowedRoles: PLANNED_MODULE_ROLES,
+      },
+      {
+        href: "/hostel",
+        label: "Hostel",
+        icon: BedDouble,
+        comingSoon: true,
+        allowedRoles: PLANNED_MODULE_ROLES,
+      },
+      {
+        href: "/transport",
+        label: "Transport",
+        icon: Bus,
+        comingSoon: true,
+        allowedRoles: PLANNED_MODULE_ROLES,
+      },
+      {
+        href: "/finance",
+        label: "Fees & Finance",
+        icon: Wallet,
+        comingSoon: true,
+        allowedRoles: PLANNED_MODULE_ROLES,
       },
     ],
   },

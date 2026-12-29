@@ -19,6 +19,17 @@ export const ADMIN_ROLES: readonly AdminRole[] = [
   "STAFF",
 ] as const;
 
+/**
+ * Who sees the planned Campus Services modules (library, hostel, transport,
+ * fees). They disclose no data — the pages only say the module is not built —
+ * but the nav and the server guard read this same list so they cannot drift.
+ */
+export const PLANNED_MODULE_ROLES: readonly AdminRole[] = [
+  "SUPER_ADMIN",
+  "ADMIN",
+  "PRINCIPAL",
+];
+
 export const DEPARTMENT_SCOPED_ROLES: readonly AdminRole[] = [
   "HOD",
   "AHOD",
