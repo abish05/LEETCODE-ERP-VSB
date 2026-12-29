@@ -62,8 +62,16 @@ export function SidebarNav({
                   <Link
                     href={item.href}
                     onClick={onNavigate}
-                    title={collapsed ? item.label : undefined}
-                    aria-label={collapsed ? item.label : undefined}
+                    title={
+                      collapsed
+                        ? item.comingSoon
+                          ? `${item.label} (coming soon)`
+                          : item.label
+                        : undefined
+                    }
+                    aria-label={
+                      item.comingSoon ? `${item.label} (coming soon)` : undefined
+                    }
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "group relative flex items-center rounded-md text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b82f6]",
@@ -89,7 +97,19 @@ export function SidebarNav({
                           : "text-white/45 group-hover:text-white/85",
                       )}
                     />
-                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                    {!collapsed ? (
+                      <>
+                        <span className="truncate">{item.label}</span>
+                        {item.comingSoon ? (
+                          <span
+                            aria-hidden="true"
+                            className="ml-auto shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white/55"
+                          >
+                            Soon
+                          </span>
+                        ) : null}
+                      </>
+                    ) : null}
                   </Link>
                 </li>
               );

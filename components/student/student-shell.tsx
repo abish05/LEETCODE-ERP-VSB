@@ -5,6 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Award,
+  BedDouble,
+  BookMarked,
+  Bus,
   CalendarCheck,
   Bell,
   BookOpen,
@@ -20,8 +23,10 @@ import {
   Plane,
   Target,
   User,
+  Wallet,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { BrandLockup } from "@/components/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -29,7 +34,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn, initials } from "@/lib/utils";
 
-const STUDENT_NAV = [
+interface StudentNavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Planned but not built; the nav marks it and the page says so. */
+  comingSoon?: boolean;
+}
+
+const STUDENT_NAV: StudentNavItem[] = [
   { href: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/student/profile", label: "My Profile", icon: User },
   { href: "/student/leetcode", label: "My LeetCode", icon: Code2 },
@@ -46,6 +59,12 @@ const STUDENT_NAV = [
   { href: "/student/events", label: "Events & Notices", icon: CalendarDays },
   { href: "/student/od", label: "OD Applications", icon: Plane },
   { href: "/student/notifications", label: "Notifications", icon: Bell },
+  // Planned modules. The links resolve to a page that says the module is not
+  // built, so an empty screen is never read as "no dues" or "no books issued".
+  { href: "/student/fees", label: "Fee Status", icon: Wallet, comingSoon: true },
+  { href: "/student/library", label: "Library", icon: BookMarked, comingSoon: true },
+  { href: "/student/hostel", label: "Hostel", icon: BedDouble, comingSoon: true },
+  { href: "/student/transport", label: "Transport", icon: Bus, comingSoon: true },
 ];
 
 export function StudentShell({
@@ -122,6 +141,11 @@ export function StudentShell({
                   )}
                 />
                 <span className="truncate">{item.label}</span>
+                {item.comingSoon ? (
+                  <span className="ml-auto shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-white/55">
+                    Soon
+                  </span>
+                ) : null}
               </Link>
             );
           })}
