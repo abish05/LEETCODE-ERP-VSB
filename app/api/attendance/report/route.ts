@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { badRequest, forbidden, handleError, ok } from "@/lib/api";
 import { summarizeCohort, type AttendanceDayInput } from "@/lib/attendance-calc";
 import { resolveAttendancePolicy } from "@/lib/attendance-policy";
+import { buildAttendanceUserFilter } from "@/lib/attendance-scope";
 import { resolveDepartmentScope } from "@/lib/department-scope";
 import { requirePermission } from "@/lib/permission-guard";
 import { prisma } from "@/lib/prisma";
@@ -38,6 +39,18 @@ export async function GET(request: NextRequest) {
 
     const requestedClassId = sp.get("classId");
     const requestedDepartment = sp.get("department");
+    const requestedYear = sp.get("year");
+    const requestedSection = sp.get("section");
+
+    // Staff and students are different populations with different questions.
+    // A student's attendance is asked class by class; a staff member has no
+    // class, so theirs is asked department by department. Mixing them in one
+    // table put lecturers in the student roll — the default is STUDENT.
+    const roleParam = (sp.get("role") ?? "STUDENT").toUpperCase();
+    if (roleParam !== "STUDENT" && roleParam !== "STAFF") {
+      return badRequest("role must be STUDENT or STAFF.");
+    }
+    const role = roleParam as "STUDENT" | "STAFF";
 
     const deptScope = await resolveDepartmentScope(
       admin,
@@ -46,34 +59,102 @@ export async function GET(request: NextRequest) {
     );
     if (!deptScope.ok) return deptScope.response;
 
-    // ── Work out exactly which students this principal may see ──────────
-    let userFilter: Prisma.UserWhereInput = {};
-
-    if (scope === "ASSIGNED") {
-      // Class staff: restricted to their own active class assignments.
+    // ── Work out exactly which people this viewer may see ───────────────
+    // The decision itself lives in lib/attendance-scope.ts so it can be tested
+    // without four sign-ins.
+    let allowedClassIds: string[] = [];
+    if (role === "STUDENT" && scope === "ASSIGNED") {
       const assigned = await prisma.facultyClassAssignment.findMany({
         where: { adminId: admin.id, isActive: true },
         select: { classId: true },
       });
-      const allowedClassIds = assigned.map((a) => a.classId);
-      if (allowedClassIds.length === 0) {
-        return ok({ scope, students: [], averagePercentage: null, shortageCount: 0, classes: [] });
-      }
-      if (requestedClassId && !allowedClassIds.includes(requestedClassId)) {
-        return forbidden("Forbidden: that class is not assigned to you.");
-      }
-      const classIds = requestedClassId ? [requestedClassId] : allowedClassIds;
-      userFilter = {
-        classMemberships: { some: { classId: { in: classIds }, isActive: true } },
-      };
-    } else {
-      if (deptScope.department) userFilter.department = deptScope.department;
-      if (requestedClassId) {
-        userFilter.classMemberships = {
-          some: { classId: requestedClassId, isActive: true },
-        };
-      }
+      allowedClassIds = assigned.map((a) => a.classId);
     }
+
+    const scoped = buildAttendanceUserFilter({
+      role,
+      scope,
+      department: deptScope.department ?? null,
+      allowedClassIds,
+      requestedClassId: requestedClassId,
+      requestedYear: requestedYear,
+      requestedSection: requestedSection,
+    });
+
+    if (!scoped.ok) {
+      if (scoped.kind === "forbidden") return forbidden(scoped.reason);
+      return ok({
+        scope,
+        from,
+        to,
+        students: [],
+        averagePercentage: null,
+        shortageCount: 0,
+        filters: {
+          role,
+          departments: [],
+          classes: [],
+          selected: { department: null, classId: null, year: null, section: null },
+        },
+        noClassesAssigned: true,
+      });
+    }
+    const userFilter = scoped.where;
+
+    // Options for the filter controls. Built from the viewer's own scope, so a
+    // HOD's class list cannot name another department's sections and a class
+    // teacher's list holds only their own classes.
+    const classScope: Prisma.ClassWhereInput = { isActive: true };
+    if (scope === "ASSIGNED") {
+      const assigned = await prisma.facultyClassAssignment.findMany({
+        where: { adminId: admin.id, isActive: true },
+        select: { classId: true },
+      });
+      classScope.id = { in: assigned.map((a) => a.classId) };
+    } else if (deptScope.department) {
+      classScope.department = deptScope.department;
+    }
+
+    const [classRows, departmentRows] = await Promise.all([
+      prisma.class.findMany({
+        where: classScope,
+        select: {
+          id: true,
+          department: true,
+          year: true,
+          section: true,
+          label: true,
+          _count: { select: { memberships: { where: { isActive: true } } } },
+        },
+        orderBy: [{ department: "asc" }, { year: "asc" }, { section: "asc" }],
+      }),
+      // A scoped viewer gets only their own department; nobody else's name
+      // should appear in a dropdown they cannot open.
+      deptScope.department
+        ? Promise.resolve([{ department: deptScope.department }])
+        : prisma.user.groupBy({ by: ["department"], orderBy: { department: "asc" } }),
+    ]);
+
+    const filters = {
+      role,
+      departments: departmentRows
+        .map((d) => d.department)
+        .filter((d): d is string => Boolean(d)),
+      classes: classRows.map((c) => ({
+        id: c.id,
+        label: c.label,
+        department: c.department,
+        year: c.year,
+        section: c.section,
+        studentCount: c._count.memberships,
+      })),
+      selected: {
+        department: deptScope.department ?? requestedDepartment ?? null,
+        classId: requestedClassId,
+        year: requestedYear,
+        section: requestedSection,
+      },
+    };
 
     const students = await prisma.user.findMany({
       where: userFilter,
@@ -84,12 +165,28 @@ export async function GET(request: NextRequest) {
         department: true,
         year: true,
         section: true,
+        role: true,
+        // The table showed the department in a column headed "Class". Carry the
+        // real class so a staff member can tell CSE-3A from CSE-3B.
+        classMemberships: {
+          where: { isActive: true },
+          select: { class: { select: { id: true, label: true } } },
+          take: 1,
+        },
       },
       orderBy: { registerNo: "asc" },
       take: 5000,
     });
     if (students.length === 0) {
-      return ok({ scope, students: [], averagePercentage: null, shortageCount: 0 });
+      return ok({
+        scope,
+        from,
+        to,
+        students: [],
+        averagePercentage: null,
+        shortageCount: 0,
+        filters,
+      });
     }
 
     const records = await prisma.attendanceDaily.findMany({
@@ -151,10 +248,13 @@ export async function GET(request: NextRequest) {
         source: resolved.source,
       },
       lastPublishedAt: lastPublished?.finishedAt?.toISOString() ?? null,
+      filters,
       averagePercentage: cohort.averagePercentage,
       shortageCount: cohort.shortageCount,
-      students: students.map((s) => ({
+      students: students.map(({ classMemberships, ...s }) => ({
         ...s,
+        className: classMemberships[0]?.class.label ?? null,
+        classId: classMemberships[0]?.class.id ?? null,
         summary: summaryById.get(s.id) ?? null,
       })),
     });
