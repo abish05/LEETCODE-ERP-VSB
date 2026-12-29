@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarDays,
   FileSpreadsheet,
+  FileText,
   GraduationCap,
   LayoutDashboard,
   Layers3,
@@ -66,6 +67,15 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: RefreshCw,
         allowedRoles: ["SUPER_ADMIN", "ADMIN"],
       },
+    ],
+  },
+  {
+    heading: "Documents",
+    items: [
+      // No allowedRoles: the page checks documents.read, which is a permission
+      // rather than a role, so an OS Office account granted the bundle gets the
+      // link without being made an ADMIN.
+      { href: "/documents", label: "Documents", icon: FileText },
     ],
   },
   {
