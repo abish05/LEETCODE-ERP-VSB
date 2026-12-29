@@ -50,6 +50,7 @@ const TONE: Record<string, "success" | "destructive" | "warning" | "navy" | "mut
   LEAVE: "warning",
   HOLIDAY: "muted",
   WEEKLY_OFF: "muted",
+  HALF_DAY: "warning",
   UNMAPPED: "warning",
 };
 

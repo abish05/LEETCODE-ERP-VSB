@@ -20,6 +20,7 @@ const putSchema = z.object({
           "HOLIDAY",
           "WEEKLY_OFF",
           "ON_DUTY",
+          "HALF_DAY",
           "UNMAPPED",
         ]),
         countsAsPresent: z.boolean().default(false),
