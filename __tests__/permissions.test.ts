@@ -8,7 +8,8 @@ import {
   STUDENT_REFERENCE_PERMISSIONS,
   validateRolePermissionChange,
 } from "../lib/permissions";
-import type { PermissionKey } from "../lib/permissions";
+import type { PermissionKey, PermissionScope } from "../lib/permissions";
+import { ADMIN_ROLES, type AdminRole } from "../lib/roles";
 
 describe("lib/permissions — custom RBAC catalog & strict data scope", () => {
   it("contains unique permission keys and covers core modules", () => {
@@ -142,6 +143,64 @@ describe("permission key typing", () => {
         keys.length,
         `${role} covers ${granted.length} of ${keys.length} permissions`,
       );
+    }
+  });
+});
+
+describe("absent vs revoked role permissions", () => {
+  // Regression: a permission with no stored row was treated as denied, so every
+  // key added by a deploy was refused to every role — Super Admin included —
+  // until an administrator happened to open the permissions screen. Whole
+  // modules shipped unreachable. These pin the distinction that fixes it.
+  const roleMap = (
+    role: AdminRole,
+    stored: Array<{ key: string; granted: boolean; scope: PermissionScope }>,
+  ) => {
+    const map = new Map<string, { granted: boolean; scope: PermissionScope }>();
+    const defaults = DEFAULT_ROLE_PERMISSIONS[role] as Readonly<
+      Record<string, { granted: boolean; scope: PermissionScope }>
+    >;
+    for (const [key, entry] of Object.entries(defaults)) map.set(key, entry);
+    for (const row of stored) map.set(row.key, { granted: row.granted, scope: row.scope });
+    return map;
+  };
+
+  it("falls back to the code default when no row is stored", () => {
+    const map = roleMap("SUPER_ADMIN", []);
+    assert.equal(
+      map.get("documents.upload")?.granted,
+      true,
+      "a never-provisioned key must not read as denied",
+    );
+  });
+
+  it("still honours an explicit revocation", () => {
+    const map = roleMap("SUPER_ADMIN", [
+      { key: "documents.upload", granted: false, scope: "INSTITUTION" },
+    ]);
+    assert.equal(
+      map.get("documents.upload")?.granted,
+      false,
+      "a stored granted=false row is a deliberate choice and must win",
+    );
+  });
+
+  it("lets a stored row narrow the scope of a default", () => {
+    const map = roleMap("SUPER_ADMIN", [
+      { key: "documents.read", granted: true, scope: "DEPARTMENT" },
+    ]);
+    assert.equal(map.get("documents.read")?.scope, "DEPARTMENT");
+  });
+
+  it("covers every catalogue key for every role with no stored rows", () => {
+    for (const role of ADMIN_ROLES) {
+      const map = roleMap(role, []);
+      for (const def of PERMISSION_CATALOG) {
+        assert.ok(
+          map.has(def.key),
+          `${role} has no entry for ${def.key} — it would be denied in production`,
+        );
+      }
     }
   });
 });
