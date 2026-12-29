@@ -106,16 +106,16 @@ export function canAccessDocument(
 /**
  * What a client is allowed to see about a document.
  *
- * driveFileId and driveFolderId are deliberately absent from the return type.
+ * The storage identifiers are deliberately absent from the return type.
  * Downloads are proxied through an authorised server route, so the browser
- * never receives an identifier it could use to reach Drive directly, and a
- * leaked response body cannot become a leaked document.
+ * never receives an identifier it could use to reach SharePoint directly, and
+ * a leaked response body cannot become a leaked document.
  */
-export function toClientDocument<T extends { driveFileId?: string | null; driveFolderId?: string | null }>(
-  doc: T,
-): Omit<T, "driveFileId" | "driveFolderId"> {
-  const { driveFileId: _f, driveFolderId: _d, ...rest } = doc;
-  void _f;
-  void _d;
+export function toClientDocument<
+  T extends { storageItemId?: string | null; storageParentId?: string | null },
+>(doc: T): Omit<T, "storageItemId" | "storageParentId"> {
+  const { storageItemId: _item, storageParentId: _parent, ...rest } = doc;
+  void _item;
+  void _parent;
   return rest;
 }

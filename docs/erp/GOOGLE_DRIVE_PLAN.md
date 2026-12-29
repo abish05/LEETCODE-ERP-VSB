@@ -1,3 +1,11 @@
+> **Superseded on 2026-12-29.** The college runs Microsoft 365, not Google
+> Workspace: mail for `vsbcetc.edu.in` and `vsbcetc.org` both route to
+> `mail.protection.outlook.com`. Documents go to SharePoint via Microsoft
+> Graph instead, which the institution already owns and which authenticates
+> against the same Entra tenant the portal uses. The storage-neutral parts of
+> this plan — the folder tree, the upload pipeline, the access rules — carried
+> over unchanged; only the provider did not. See `SETUP_RUNBOOK.md` Part B.
+
 # Google Drive Integration Plan
 
 ## 1. Current reality

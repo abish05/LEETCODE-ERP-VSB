@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { badRequest, handleError, ok } from "@/lib/api";
 import { recordAuditLog } from "@/lib/audit";
-import { isDriveConfigured, storeDocument } from "@/lib/documents/document-service";
+import { isGraphConfigured, storeDocument } from "@/lib/documents/document-service";
 import { MAX_DOCUMENT_BYTES } from "@/lib/documents/document-validation";
 import { resolveDepartmentScope } from "@/lib/department-scope";
 import { checkAdminPermission, requirePermission } from "@/lib/permission-guard";
@@ -56,13 +56,15 @@ export async function GET(request: NextRequest) {
         uploadedAt: true,
         verifiedAt: true,
         failureReason: true,
-        // driveFileId and driveFolderId are deliberately not selected.
+        // storageItemId and storageParentId are deliberately not selected:
+        // a storage id in a response is a document that can be fetched
+        // without passing through this system's access checks.
       },
     });
 
     return ok({
       documents,
-      storageConfigured: isDriveConfigured(),
+      storageConfigured: isGraphConfigured(),
       maxUploadBytes: MAX_DOCUMENT_BYTES,
       sensitiveVisible: sensitive.allowed,
       scope: { department: departmentScope.department, level: scope },
