@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import type { NormalizedAttendanceStatus } from "@prisma/client";
+
 import {
   buildStatusLookup,
   buildStudentLookup,
@@ -395,5 +397,73 @@ describe("attendance policy resolution (M3)", () => {
 
   it("returns nothing when no policy has been approved at all", () => {
     assert.equal(pickMostSpecific([], "CSE", "3"), null);
+  });
+});
+
+describe("half-day credit (eSSL HP)", () => {
+  const days = (statuses: readonly NormalizedAttendanceStatus[]) =>
+    statuses.map((normalizedStatus, i) => ({
+      date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+      normalizedStatus,
+    }));
+
+  it("credits a half-day as half a day, not a whole one", () => {
+    // 1 present + 1 half + 2 absent over 4 instructional days = 1.5 / 4.
+    const s = summarizeAttendance(days(["PRESENT", "HALF_DAY", "ABSENT", "ABSENT"]));
+    assert.equal(s.countedDays, 4);
+    assert.equal(s.presentDays, 1.5);
+    assert.equal(s.absentDays, 2.5);
+    assert.equal(s.halfDays, 1);
+    assert.equal(s.percentage, 37.5);
+  });
+
+  it("does not let a half-day lift a student over the shortage threshold", () => {
+    // The regression this fixes: as PRESENT these four days read 75% and
+    // cleared the threshold. As HALF_DAY they are 62.5% and still short.
+    const asHalf = summarizeAttendance(days(["PRESENT", "PRESENT", "HALF_DAY", "ABSENT"]));
+    assert.equal(asHalf.percentage, 62.5);
+    assert.equal(asHalf.isShort, true);
+
+    const asFull = summarizeAttendance(days(["PRESENT", "PRESENT", "PRESENT", "ABSENT"]));
+    assert.equal(asFull.percentage, 75);
+    assert.equal(asFull.isShort, false);
+  });
+
+  it("honours a policy that credits half-days differently", () => {
+    const full = { ...DEFAULT_ATTENDANCE_POLICY, halfDayCredit: 1 };
+    assert.equal(summarizeAttendance(days(["HALF_DAY", "ABSENT"]), full).percentage, 50);
+
+    const none = { ...DEFAULT_ATTENDANCE_POLICY, halfDayCredit: 0 };
+    assert.equal(summarizeAttendance(days(["HALF_DAY", "ABSENT"]), none).percentage, 0);
+  });
+
+  it("clamps a nonsensical credit instead of trusting it", () => {
+    // A credit above 1 would make a half-day outscore a full day; below 0 would
+    // subtract attendance the student earned. Both are clamped.
+    const over = { ...DEFAULT_ATTENDANCE_POLICY, halfDayCredit: 5 };
+    assert.equal(summarizeAttendance(days(["HALF_DAY", "ABSENT"]), over).percentage, 50);
+
+    const under = { ...DEFAULT_ATTENDANCE_POLICY, halfDayCredit: -3 };
+    assert.equal(summarizeAttendance(days(["HALF_DAY", "ABSENT"]), under).percentage, 0);
+  });
+
+  it("restores the full day when an approved OD covers a half-day", () => {
+    const s = summarizeAttendance([
+      { date: "2026-12-01", normalizedStatus: "HALF_DAY", hasApprovedOd: true },
+      { date: "2026-12-02", normalizedStatus: "ABSENT" },
+    ]);
+    assert.equal(s.presentDays, 1);
+    assert.equal(s.percentage, 50);
+  });
+
+  it("keeps presentDays and absentDays reconciling with countedDays", () => {
+    const s = summarizeAttendance(
+      days(["PRESENT", "HALF_DAY", "HALF_DAY", "ABSENT", "HOLIDAY", "UNMAPPED"]),
+    );
+    assert.equal(s.countedDays, 4);
+    assert.equal(s.presentDays + s.absentDays, s.countedDays);
+    assert.equal(s.halfDays, 2);
+    assert.equal(s.excludedDays, 1);
+    assert.equal(s.unmappedDays, 1);
   });
 });

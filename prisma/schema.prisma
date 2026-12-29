@@ -1691,6 +1691,10 @@ enum NormalizedAttendanceStatus {
   HOLIDAY
   WEEKLY_OFF
   ON_DUTY
+  /// A source code such as eSSL "HP" that credits part of a day. How much it is
+  /// worth is AttendancePolicy.halfDayCredit, not a constant, because the
+  /// fraction is an institutional decision like every other attendance rule.
+  HALF_DAY
   UNMAPPED
 }
 
@@ -1980,6 +1984,9 @@ model AttendancePolicy {
   year       String?
 
   minimumPercent            Float    @default(75)
+  /// Fraction of a day a HALF_DAY status is worth. 0.5 by default; an
+  /// institution that credits half-days in full would set 1.
+  halfDayCredit             Float    @default(0.5)
   /// Normalized statuses counted as attended.
   presentStatuses           String[]
   /// Normalized statuses that make a day count toward the denominator.

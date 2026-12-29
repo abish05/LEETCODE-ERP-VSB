@@ -17,6 +17,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { DEFAULT_ATTENDANCE_POLICY } from "@/lib/attendance-calc";
 import { mutateJson, useApi } from "@/lib/hooks";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ const SYNC_TYPES = [
 ] as const;
 
 const STATUSES = [
-  "PRESENT", "ABSENT", "LEAVE", "HOLIDAY", "WEEKLY_OFF", "ON_DUTY", "UNMAPPED",
+  "PRESENT", "ABSENT", "LEAVE", "HOLIDAY", "WEEKLY_OFF", "ON_DUTY", "HALF_DAY", "UNMAPPED",
 ] as const;
 
 interface Job {
@@ -116,8 +117,15 @@ export function AttendanceSyncView() {
         entries: entries.map(([sourceCode, normalizedStatus]) => ({
           sourceCode,
           normalizedStatus,
-          countsAsPresent: ["PRESENT", "ON_DUTY"].includes(normalizedStatus),
-          countsTowardTotal: ["PRESENT", "ABSENT", "LEAVE", "ON_DUTY"].includes(normalizedStatus),
+          // Derived from the policy rather than a second hardcoded copy: these
+          // two columns are documentation, and they must not drift from the
+          // lists the calculation actually uses.
+          countsAsPresent: (DEFAULT_ATTENDANCE_POLICY.presentStatuses as readonly string[]).includes(
+            normalizedStatus,
+          ),
+          countsTowardTotal: (
+            DEFAULT_ATTENDANCE_POLICY.countableStatuses as readonly string[]
+          ).includes(normalizedStatus),
         })),
       });
       toast.success(`Confirmed ${entries.length} status code(s).`);

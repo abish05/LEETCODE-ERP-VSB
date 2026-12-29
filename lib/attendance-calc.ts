@@ -18,6 +18,14 @@ export interface AttendancePolicy {
   shortagePercent: number;
   /** Whether an approved OD day counts as attended. */
   approvedOdCountsPresent: boolean;
+  /**
+   * Fraction of a day a HALF_DAY status earns, 0..1.
+   *
+   * eSSL's "HP" is a half-day present. Mapping it to PRESENT would credit a
+   * full day and quietly lift a student over the shortage threshold, so it maps
+   * to HALF_DAY and earns this fraction instead.
+   */
+  halfDayCredit: number;
 }
 
 /**
@@ -26,10 +34,11 @@ export interface AttendancePolicy {
  * unconfirmed source code can never move a student's percentage.
  */
 export const DEFAULT_ATTENDANCE_POLICY: AttendancePolicy = {
-  presentStatuses: ["PRESENT", "ON_DUTY"],
-  countableStatuses: ["PRESENT", "ABSENT", "LEAVE", "ON_DUTY"],
+  presentStatuses: ["PRESENT", "ON_DUTY", "HALF_DAY"],
+  countableStatuses: ["PRESENT", "ABSENT", "LEAVE", "ON_DUTY", "HALF_DAY"],
   shortagePercent: 75,
   approvedOdCountsPresent: true,
+  halfDayCredit: 0.5,
 };
 
 export interface AttendanceDayInput {
@@ -41,8 +50,12 @@ export interface AttendanceDayInput {
 
 export interface AttendanceSummary {
   countedDays: number;
+  /** Credit earned, so a half-day contributes halfDayCredit — may be fractional. */
   presentDays: number;
+  /** countedDays - presentDays, so the two always reconcile. May be fractional. */
   absentDays: number;
+  /** How many of countedDays were half-days, for display and reconciliation. */
+  halfDays: number;
   /** Days excluded from the calculation because the source code is unmapped. */
   unmappedDays: number;
   /** Days excluded as non-instructional (holiday / weekly off). */
@@ -58,9 +71,13 @@ export function summarizeAttendance(
   const present = new Set(policy.presentStatuses);
   const countable = new Set(policy.countableStatuses);
 
+  // Clamped: a credit above 1 would let a half-day outscore a full day, and a
+  // negative one would subtract attendance a student actually earned.
+  const halfCredit = Math.min(1, Math.max(0, policy.halfDayCredit));
+
   let countedDays = 0;
-  let presentDays = 0;
-  let absentDays = 0;
+  let credit = 0;
+  let halfDays = 0;
   let unmappedDays = 0;
   let excludedDays = 0;
 
@@ -76,23 +93,36 @@ export function summarizeAttendance(
 
     countedDays++;
     const odCounts = policy.approvedOdCountsPresent && day.hasApprovedOd === true;
+
+    if (day.normalizedStatus === "HALF_DAY") {
+      halfDays++;
+      // An approved OD covering a half-day restores the whole day; without one
+      // the student keeps only the fraction the policy allows.
+      credit += odCounts ? 1 : halfCredit;
+      continue;
+    }
+
     if (present.has(day.normalizedStatus) || odCounts) {
-      presentDays++;
-    } else {
-      absentDays++;
+      credit += 1;
     }
   }
+
+  // Keep one decimal: a half-day makes whole numbers wrong, and more precision
+  // than that is noise.
+  const presentDays = Math.round(credit * 10) / 10;
+  const absentDays = Math.round((countedDays - credit) * 10) / 10;
 
   // No instructional days means no percentage — not zero percent.
   const percentage =
     countedDays === 0
       ? null
-      : Math.round((presentDays / countedDays) * 10000) / 100;
+      : Math.round((credit / countedDays) * 10000) / 100;
 
   return {
     countedDays,
     presentDays,
     absentDays,
+    halfDays,
     unmappedDays,
     excludedDays,
     percentage,

@@ -77,6 +77,7 @@ export async function resolveAttendancePolicy(options?: {
       countableStatuses: chosen.countableStatuses as NormalizedAttendanceStatus[],
       shortagePercent: chosen.minimumPercent,
       approvedOdCountsPresent: chosen.approvedOdCountsPresent,
+      halfDayCredit: chosen.halfDayCredit,
     },
   };
 }
