@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { Role } from "@prisma/client";
+import type { Role, UserStatus } from "@prisma/client";
 
 import { IMPORT_COLUMNS, IMPORT_TEMPLATE_HEADERS } from "./constants";
 import {
@@ -24,6 +24,10 @@ export interface ParsedRow {
   email: string | null;
   githubUrl: string | null;
   linkedinUrl: string | null;
+  /** `null` when the Status cell is absent/blank, so updates preserve it. */
+  status: UserStatus | null;
+  /** Not a User field — picks the academic year whose class the row enrols into. */
+  academicYear: string | null;
 }
 
 export interface RowIssue {
@@ -79,6 +83,30 @@ function parseYear(value: string): string | null {
   if (roman[lower]) return roman[lower];
   const digits = raw.match(/[1-5]/);
   return digits ? digits[0] : null;
+}
+
+/**
+ * Accepts "Active", "Inactive", "Yes"/"No", "1"/"0". Returns null when the cell
+ * is blank so an import never silently reactivates or disables someone whose
+ * status the sheet did not mention.
+ */
+function parseStatus(value: string): UserStatus | null {
+  const v = value.trim().toLowerCase();
+  if (!v || v === "-" || v === "\u2014" || v === "na") return null;
+  if (["active", "yes", "y", "true", "1", "enabled"].includes(v)) return "ACTIVE";
+  if (["inactive", "no", "n", "false", "0", "disabled", "left", "alumni"].includes(v)) {
+    return "INACTIVE";
+  }
+  if (v.startsWith("invalid")) return "INVALID_PROFILE";
+  return null;
+}
+
+/** Free text matched against AcademicYear.label at enrolment time, e.g. "2023-2027". */
+function parseAcademicYear(value: string): string | null {
+  const raw = value.trim();
+  if (!raw || raw === "-" || raw === "\u2014" || raw.toLowerCase() === "na") return null;
+  // Tolerate en-dashes and spacing: "2023 – 2027" becomes "2023-2027".
+  return raw.replace(/[\u2013\u2014]/g, "-").replace(/\s*-\s*/g, "-").slice(0, 32);
 }
 
 function parseSection(value: string): string | null {
@@ -150,9 +178,14 @@ export function parseSpreadsheet(
     "email",
     "githubUrl",
     "linkedinUrl",
+    // Must precede "year": matching is substring-based at the last resort, and
+    // "year" would otherwise claim an "Academic Year" column and leave the
+    // student's year of study empty.
+    "academicYear",
     "department",
     "year",
     "section",
+    "status",
     "role",
     "name",
   ];
@@ -366,6 +399,8 @@ export function parseSpreadsheet(
       email: rawEmail || null,
       githubUrl,
       linkedinUrl,
+      status: parseStatus(get(row, "status")),
+      academicYear: parseAcademicYear(get(row, "academicYear")),
     });
   }
 
@@ -380,7 +415,26 @@ export function parseSpreadsheet(
 }
 
 /** Builds the downloadable starter template with sample rows and an Instructions sheet. */
-export function buildTemplateWorkbook(): Buffer {
+export interface TemplateContext {
+  /** Academic year labels that exist, so the sheet can list real values. */
+  academicYears?: ReadonlyArray<{ label: string; isActive: boolean }>;
+  /** Classes that already exist, so an admin can match sections exactly. */
+  classes?: ReadonlyArray<{ department: string; year: number; section: string }>;
+}
+
+/**
+ * The import template.
+ *
+ * Three sheets, because an admin filling this in for 1,500 students needs to
+ * know what a column accepts without asking: `Users` to type into,
+ * `Instructions` for what each column means, and `Reference` for the values the
+ * system will actually accept — department codes, academic years and the
+ * sections that already exist.
+ */
+export function buildTemplateWorkbook(context: TemplateContext = {}): Buffer {
+  const activeYear =
+    context.academicYears?.find((y) => y.isActive)?.label ?? "";
+
   const sample = [
     {
       "Register No": "723723104001",
@@ -393,6 +447,8 @@ export function buildTemplateWorkbook(): Buffer {
       Email: "723723104001@vsbcetc.org",
       "GitHub URL": "https://github.com/abish05",
       "LinkedIn URL": "https://www.linkedin.com/in/abish05",
+      Status: "Active",
+      "Academic Year": activeYear,
     },
     {
       "Register No": "723724205012",
@@ -405,6 +461,8 @@ export function buildTemplateWorkbook(): Buffer {
       Email: "723724205012@vsbcetc.org",
       "GitHub URL": "",
       "LinkedIn URL": "",
+      Status: "",
+      "Academic Year": "",
     },
     {
       "Register No": "723724106045",
@@ -417,6 +475,22 @@ export function buildTemplateWorkbook(): Buffer {
       Email: "",
       "GitHub URL": "",
       "LinkedIn URL": "",
+      Status: "",
+      "Academic Year": "",
+    },
+    {
+      "Register No": "723723104099",
+      Name: "Former Student",
+      Department: "CSE",
+      Year: "4",
+      Section: "A",
+      Role: "Student",
+      "LeetCode Username": "left_college",
+      Email: "",
+      "GitHub URL": "",
+      "LinkedIn URL": "",
+      Status: "Inactive",
+      "Academic Year": "",
     },
     {
       "Register No": "1001",
@@ -429,6 +503,8 @@ export function buildTemplateWorkbook(): Buffer {
       Email: "kumar@vsbcetc.org",
       "GitHub URL": "",
       "LinkedIn URL": "",
+      Status: "Active",
+      "Academic Year": "",
     },
   ];
 
@@ -446,25 +522,86 @@ export function buildTemplateWorkbook(): Buffer {
     { wch: 28 },
     { wch: 30 },
     { wch: 34 },
+    { wch: 12 },
+    { wch: 16 },
   ];
+  // Freeze the header row so it stays visible over 1,500 rows.
+  sheet["!freeze"] = { xSplit: "0", ySplit: "1" };
 
   const instructions = XLSX.utils.json_to_sheet([
-    { Field: "Register No", Required: "Yes", Notes: "Unique student register number or staff ID (e.g. 723723104001 or 1001)." },
+    { Field: "Register No", Required: "Yes", Notes: "Unique student register number or staff ID (e.g. 723723104001 or 1001). This is the key rows are matched on, so it must be correct." },
     { Field: "Name", Required: "Yes", Notes: "Full name of the student or staff member." },
-    { Field: "Department", Required: "Yes", Notes: `Official codes only: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}.` },
-    { Field: "Year", Required: "Optional", Notes: "1–4 (or I–IV) for students; leave blank or '-' for staff." },
-    { Field: "Section", Required: "Optional", Notes: "Section (A, B, C, D, E, etc.) for students; blank or '-' for staff." },
-    { Field: "Role", Required: "Optional", Notes: "Student or Staff (defaults to Student)." },
-    { Field: "LeetCode Username", Required: "Yes", Notes: "LeetCode handle or full leetcode.com/u/<username> URL." },
-    { Field: "Email", Required: "Optional", Notes: "Microsoft 365 institutional email (enables email-based portal linking)." },
+    { Field: "Department", Required: "Yes", Notes: `Official codes only: ${OFFICIAL_DEPARTMENT_CODES.join(", ")}. See the Reference sheet.` },
+    { Field: "Year", Required: "Yes for students", Notes: "1-4 (or I-IV) for students; leave blank or '-' for staff. REQUIRED for class enrolment - a student with no Year is imported but not placed in a class." },
+    { Field: "Section", Required: "Yes for students", Notes: "A, B, C, D, E ... for students; blank or '-' for staff. REQUIRED for class enrolment - a student with no Section is imported but not placed in a class." },
+    { Field: "Role", Required: "Optional", Notes: "Student or Staff. Defaults to Student. Staff are never enrolled in a class." },
+    { Field: "LeetCode Username", Required: "Yes", Notes: "LeetCode handle or full leetcode.com/u/<username> URL. Must be unique across the college." },
+    { Field: "Email", Required: "Optional", Notes: "Microsoft 365 institutional email. Needed before a student can sign in to the Student Portal." },
     { Field: "GitHub URL", Required: "Optional", Notes: "Full https://github.com/<username> profile URL." },
     { Field: "LinkedIn URL", Required: "Optional", Notes: "Full https://www.linkedin.com/in/<handle> profile URL." },
+    { Field: "Status", Required: "Optional", Notes: "Active or Inactive. Blank leaves an existing user's status untouched; a new row defaults to Active. Inactive hides the user from reports and stops their LeetCode sync - use it for students who have left." },
+    { Field: "Academic Year", Required: "Optional", Notes: `Which year's class to enrol into, e.g. ${activeYear || "2023-2027"}. Blank uses the active academic year. See the Reference sheet.` },
+    { Field: "", Required: "", Notes: "" },
+    { Field: "HOW MATCHING WORKS", Required: "", Notes: "Rows are matched on Register No, then LeetCode Username, then Email. Pick an import mode on the Import page: Add only, Fill missing fields, or Update provided fields." },
+    { Field: "SENSITIVE FIELDS", Required: "", Notes: "Department, Role, LeetCode Username and Status are never overwritten silently. Changes to them are listed in the preview and only applied if you tick 'allow sensitive overwrite'." },
+    { Field: "CLASS ENROLMENT", Required: "", Notes: "Department + Year + Section together place a student in a class. Missing classes are created automatically. Changing a student's section moves them and closes the old membership - the history is kept." },
+    { Field: "PREVIEW FIRST", Required: "", Notes: "Always use Preview before Import. It writes nothing and shows exactly what would change, including which rows cannot be placed in a class." },
   ]);
-  instructions["!cols"] = [{ wch: 20 }, { wch: 12 }, { wch: 68 }];
+  instructions["!cols"] = [{ wch: 22 }, { wch: 18 }, { wch: 96 }];
+
+  const referenceRows: Array<Record<string, string>> = [
+    ...OFFICIAL_DEPARTMENT_CODES.map((code) => ({
+      Type: "Department code",
+      Value: code,
+      Notes: "",
+    })),
+    { Type: "Role", Value: "Student", Notes: "Default when the cell is blank." },
+    { Type: "Role", Value: "Staff", Notes: "No Year, Section or class enrolment." },
+    { Type: "Status", Value: "Active", Notes: "Included in reports and synced." },
+    { Type: "Status", Value: "Inactive", Notes: "Hidden from reports; not synced." },
+  ];
+
+  if (context.academicYears?.length) {
+    for (const y of context.academicYears) {
+      referenceRows.push({
+        Type: "Academic Year",
+        Value: y.label,
+        Notes: y.isActive ? "ACTIVE - used when Academic Year is blank" : "",
+      });
+    }
+  } else {
+    referenceRows.push({
+      Type: "Academic Year",
+      Value: "(none configured)",
+      Notes: "No academic year exists yet, so no student can be enrolled in a class.",
+    });
+  }
+
+  if (context.classes?.length) {
+    const seen = new Set<string>();
+    for (const c of context.classes) {
+      const value = `${c.department} / Year ${c.year} / Section ${c.section}`;
+      if (seen.has(value)) continue;
+      seen.add(value);
+      referenceRows.push({ Type: "Existing class", Value: value, Notes: "" });
+    }
+  } else {
+    referenceRows.push({
+      Type: "Existing class",
+      Value: "(none yet)",
+      Notes: "Classes are created automatically from Department + Year + Section.",
+    });
+  }
+
+  const reference = XLSX.utils.json_to_sheet(referenceRows, {
+    header: ["Type", "Value", "Notes"],
+  });
+  reference["!cols"] = [{ wch: 18 }, { wch: 34 }, { wch: 62 }];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, "Users");
   XLSX.utils.book_append_sheet(workbook, instructions, "Instructions");
+  XLSX.utils.book_append_sheet(workbook, reference, "Reference");
 
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }

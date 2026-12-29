@@ -9,6 +9,13 @@ import {
   type ExistingUserSnapshot,
   type ImportMode,
 } from "@/lib/import-merge";
+import {
+  classKey,
+  planClassEnrolment,
+  type AcademicYearRef,
+  type ClassRef,
+  type EnrolmentPlan,
+} from "@/lib/import-enrolment";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +37,7 @@ const BULK_COLUMN_TYPES = {
   email: "text",
   githubUrl: "text",
   linkedinUrl: "text",
+  status: '"UserStatus"',
 } as const;
 
 type BulkColumnKey = keyof typeof BULK_COLUMN_TYPES;
@@ -64,7 +72,12 @@ async function executeBulkUserUpdates(
     );
     if (fields.includes("leetcodeUsername")) {
       setClauses.push(Prisma.raw(`"syncError" = NULL`));
-      setClauses.push(Prisma.raw(`"status" = 'ACTIVE'::"UserStatus"`));
+      // A corrected handle clears a stale INVALID_PROFILE — but only when the
+      // sheet did not state a status itself. Writing both would also be a
+      // "multiple assignments to same column" error in PostgreSQL.
+      if (!fields.includes("status")) {
+        setClauses.push(Prisma.raw(`"status" = 'ACTIVE'::"UserStatus"`));
+      }
     }
     setClauses.push(Prisma.raw(`"updatedAt" = NOW()`));
 
@@ -96,6 +109,64 @@ async function executeBulkUserUpdates(
   }
 }
 
+/**
+ * Reads the class landscape and works out where each row belongs.
+ *
+ * Separate from the user merge on purpose: a row can be a perfectly good user
+ * and still not be placeable in a class (no section, say), and that must not
+ * stop the user from being imported.
+ */
+async function buildEnrolmentPlan(
+  rows: readonly {
+    rowNumber: number;
+    registerNo: string;
+    department: string | null;
+    year: string | null;
+    section: string | null;
+    role: "STUDENT" | "STAFF" | null;
+    academicYear: string | null;
+  }[],
+): Promise<EnrolmentPlan> {
+  const [academicYears, existingClasses] = await Promise.all([
+    prisma.academicYear.findMany({ select: { id: true, label: true, isActive: true } }),
+    prisma.class.findMany({
+      select: {
+        id: true,
+        academicYearId: true,
+        department: true,
+        year: true,
+        section: true,
+      },
+    }),
+  ]);
+
+  const registerNos = rows.map((r) => r.registerNo);
+  const memberships =
+    registerNos.length === 0
+      ? []
+      : await prisma.classMembership.findMany({
+          where: { isActive: true, user: { registerNo: { in: registerNos } } },
+          select: { id: true, classId: true, user: { select: { registerNo: true } } },
+        });
+
+  const activeMembershipByRegisterNo = new Map(
+    memberships.map(
+      (m) =>
+        [
+          m.user.registerNo.toUpperCase(),
+          { membershipId: m.id, classId: m.classId },
+        ] as const,
+    ),
+  );
+
+  return planClassEnrolment({
+    rows,
+    academicYears: academicYears as AcademicYearRef[],
+    existingClasses: existingClasses as ClassRef[],
+    activeMembershipByRegisterNo,
+  });
+}
+
 function parseMode(form: FormData): ImportMode {
   const raw = String(form.get("mode") ?? "").trim();
   if (raw === "add_only" || raw === "fill_missing" || raw === "update_provided") {
@@ -118,6 +189,7 @@ function toSnapshot(
     email: string | null;
     githubUrl: string | null;
     linkedinUrl: string | null;
+    status: "ACTIVE" | "INACTIVE" | "INVALID_PROFILE";
     studentAccount: { verifiedEmail: string | null; entraOid: string | null } | null;
   },
 ): ExistingUserSnapshot {
@@ -133,6 +205,7 @@ function toSnapshot(
     email: u.email,
     githubUrl: u.githubUrl,
     linkedinUrl: u.linkedinUrl,
+    status: u.status,
     hasBoundStudentEmail: Boolean(
       u.studentAccount?.entraOid && u.studentAccount?.verifiedEmail,
     ),
@@ -219,6 +292,7 @@ export async function POST(request: NextRequest) {
               email: true,
               githubUrl: true,
               linkedinUrl: true,
+              status: true,
               studentAccount: {
                 select: { verifiedEmail: true, entraOid: true },
               },
@@ -245,6 +319,11 @@ export async function POST(request: NextRequest) {
       allowSensitiveOverwrite,
       parserIssues: parsed.issues,
     });
+
+    const enrolClasses = form.get("enrolClasses") !== "false";
+    const enrolment = enrolClasses
+      ? await buildEnrolmentPlan(parsed.valid)
+      : null;
 
     // ── Dry-run Preview (ZERO database writes) ──────────────────────
     if (action === "preview") {
@@ -300,6 +379,13 @@ export async function POST(request: NextRequest) {
             })),
         },
         issues: plan.issues.slice(0, 300),
+        enrolment: enrolment
+          ? {
+              summary: enrolment.summary,
+              classesToCreate: enrolment.classesToCreate.map((c) => c.label),
+              notEnrolled: enrolment.skipped.slice(0, 150),
+            }
+          : null,
       });
     }
 
@@ -382,7 +468,8 @@ export async function POST(request: NextRequest) {
               const data = { ...item.updateData } as Prisma.UserUpdateInput;
               if (item.updateData.leetcodeUsername) {
                 data.syncError = null;
-                data.status = "ACTIVE";
+                // Explicit Status in the sheet wins over implicit reactivation.
+                if (!("status" in item.updateData)) data.status = "ACTIVE";
               }
               await prisma.user.update({
                 where: { id: item.existingUserId },
@@ -406,6 +493,121 @@ export async function POST(request: NextRequest) {
             });
           }
         }
+      }
+    }
+
+    // ── Class enrolment, after the users exist ──────────────────────
+    //
+    // Runs last because a row created moments ago has no id until the user
+    // transaction commits. A failure here must not undo a good user import, so
+    // it is reported rather than thrown.
+    let enrolmentResult: {
+      classesCreated: number;
+      enrolled: number;
+      moved: number;
+      alreadyCorrect: number;
+      notEnrolled: number;
+      error?: string;
+    } | null = null;
+
+    if (enrolment) {
+      try {
+        let classesCreated = 0;
+        if (enrolment.classesToCreate.length > 0) {
+          const res = await prisma.class.createMany({
+            data: enrolment.classesToCreate.map((c) => ({
+              academicYearId: c.academicYearId,
+              department: c.department,
+              year: c.year,
+              section: c.section,
+              label: c.label,
+            })),
+            skipDuplicates: true,
+          });
+          classesCreated = res.count;
+        }
+
+        const wanted = enrolment.enrolments;
+        if (wanted.length > 0) {
+          // Re-read: ids for the classes just created, and for users that did
+          // not exist when the plan was drawn up.
+          const [classRows, userRows] = await Promise.all([
+            prisma.class.findMany({
+              select: {
+                id: true,
+                academicYearId: true,
+                department: true,
+                year: true,
+                section: true,
+              },
+            }),
+            prisma.user.findMany({
+              where: { registerNo: { in: wanted.map((e) => e.registerNo) } },
+              select: { id: true, registerNo: true },
+            }),
+          ]);
+
+          const classIdByKey = new Map(classRows.map((c) => [classKey(c), c.id] as const));
+          const userIdByRegisterNo = new Map(
+            userRows.map((u) => [u.registerNo.toUpperCase(), u.id] as const),
+          );
+
+          const moves = wanted.filter((e) => e.kind === "move");
+          if (moves.length > 0) {
+            const moveUserIds = moves
+              .map((e) => userIdByRegisterNo.get(e.registerNo.toUpperCase()))
+              .filter((id): id is string => Boolean(id));
+            if (moveUserIds.length > 0) {
+              // Close the old membership rather than delete it — a student's
+              // class history is a record, not a draft.
+              await prisma.classMembership.updateMany({
+                where: { userId: { in: moveUserIds }, isActive: true },
+                data: { isActive: false, effectiveTo: new Date() },
+              });
+            }
+          }
+
+          const toInsert = wanted
+            .map((e) => {
+              const userId = userIdByRegisterNo.get(e.registerNo.toUpperCase());
+              const classId = classIdByKey.get(classKey(e.target));
+              if (!userId || !classId) return null;
+              return {
+                userId,
+                classId,
+                reason: e.kind === "move" ? "BULK_IMPORT_SECTION_CHANGE" : "BULK_IMPORT",
+                assignedById: actor.id,
+              };
+            })
+            .filter((v): v is NonNullable<typeof v> => v !== null);
+
+          for (let i = 0; i < toInsert.length; i += TX_CHUNK_SIZE) {
+            await prisma.classMembership.createMany({
+              data: toInsert.slice(i, i + TX_CHUNK_SIZE),
+              skipDuplicates: true,
+            });
+          }
+        }
+
+        enrolmentResult = {
+          classesCreated,
+          enrolled: enrolment.summary.enrol,
+          moved: enrolment.summary.move,
+          alreadyCorrect: enrolment.summary.alreadyCorrect,
+          notEnrolled: enrolment.summary.skipped,
+        };
+      } catch (enrolErr) {
+        enrolmentResult = {
+          classesCreated: 0,
+          enrolled: 0,
+          moved: 0,
+          alreadyCorrect: 0,
+          notEnrolled: enrolment.summary.skipped,
+          error:
+            enrolErr instanceof Error
+              ? enrolErr.message.split("\n")[0].slice(0, 200)
+              : "Class enrolment failed",
+        };
       }
     }
 
@@ -452,6 +654,7 @@ export async function POST(request: NextRequest) {
         invalid,
         failed,
         changedFieldCounts: plan.summary.changedFieldCounts,
+        enrolment: enrolmentResult,
       },
     });
 
@@ -460,7 +663,11 @@ export async function POST(request: NextRequest) {
         data: {
           type: "SYSTEM",
           title: "Bulk import completed",
-          message: `${file.name} (${mode}): ${created} created, ${enriched} enriched, ${updated} updated, ${skipped} skipped, ${totalFailed} issues.`,
+          message: `${file.name} (${mode}): ${created} created, ${enriched} enriched, ${updated} updated, ${skipped} skipped, ${totalFailed} issues.${
+            enrolmentResult
+              ? ` Classes: ${enrolmentResult.classesCreated} created, ${enrolmentResult.enrolled} enrolled, ${enrolmentResult.moved} moved, ${enrolmentResult.notEnrolled} not placed.`
+              : ""
+          }`,
         },
       });
     }
@@ -480,6 +687,8 @@ export async function POST(request: NextRequest) {
       changedFieldCounts: plan.summary.changedFieldCounts,
       issues: issues.slice(0, 300),
       missingColumns: [],
+      enrolment: enrolmentResult,
+      notEnrolledRows: enrolment ? enrolment.skipped.slice(0, 150) : [],
     });
   } catch (error) {
     return handleError(error);

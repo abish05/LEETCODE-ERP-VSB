@@ -129,6 +129,17 @@ export const IMPORT_COLUMNS = {
   ],
   githubUrl: ["github url", "github link", "github profile", "github id", "github"],
   linkedinUrl: ["linkedin url", "linkedin link", "linkedin profile", "linkedin"],
+  status: ["status", "user status", "account status", "active", "state"],
+  /// Not a User field. Chooses which academic year's classes a row enrols into;
+  /// blank means the active academic year.
+  academicYear: [
+    "academic year",
+    "academic yr",
+    "batch",
+    "batch year",
+    "admission batch",
+    "ay",
+  ],
 } as const;
 
 export const IMPORT_TEMPLATE_HEADERS = [
@@ -142,4 +153,6 @@ export const IMPORT_TEMPLATE_HEADERS = [
   "Email",
   "GitHub URL",
   "LinkedIn URL",
+  "Status",
+  "Academic Year",
 ] as const;
