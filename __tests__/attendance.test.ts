@@ -467,3 +467,68 @@ describe("half-day credit (eSSL HP)", () => {
     assert.equal(s.unmappedDays, 1);
   });
 });
+
+describe("attendance identity: the ID card number is the biometric code", () => {
+  const lookup = (
+    students: Array<{ id: string; registerNo: string; idCardNo?: string | null }>,
+  ) => buildStudentLookup(students);
+
+  it("resolves a device code against the ID card number", () => {
+    const m = lookup([
+      { id: "u1", registerNo: "723723104001", idCardNo: "VSB23CS001" },
+    ]);
+    assert.equal(m.get("VSB23CS001"), "u1");
+  });
+
+  it("matches case-insensitively and ignores surrounding whitespace", () => {
+    const m = lookup([
+      { id: "u1", registerNo: "723723104001", idCardNo: "  vsb23cs001 " },
+    ]);
+    assert.equal(m.get("VSB23CS001"), "u1");
+  });
+
+  it("falls back to the register number while no card is recorded", () => {
+    const m = lookup([{ id: "u1", registerNo: "723723104001", idCardNo: null }]);
+    assert.equal(m.get("723723104001"), "u1");
+  });
+
+  it("stops using the register number once a card is on file", () => {
+    // Their real device code is known and is a different string, so a row
+    // carrying their register number is a coincidence — crediting it would
+    // put one student's attendance on another.
+    const m = lookup([
+      { id: "u1", registerNo: "723723104001", idCardNo: "VSB23CS001" },
+    ]);
+    assert.equal(m.get("723723104001"), undefined);
+  });
+
+  it("an ID card number always beats another person's register number", () => {
+    const m = lookup([
+      { id: "owner", registerNo: "999", idCardNo: "723723104001" },
+      { id: "other", registerNo: "723723104001", idCardNo: null },
+    ]);
+    assert.equal(m.get("723723104001"), "owner");
+  });
+
+  it("the same holds whichever order the rows arrive in", () => {
+    const m = lookup([
+      { id: "other", registerNo: "723723104001", idCardNo: null },
+      { id: "owner", registerNo: "999", idCardNo: "723723104001" },
+    ]);
+    assert.equal(m.get("723723104001"), "owner");
+  });
+
+  it("a blank card number is not a key", () => {
+    const m = lookup([{ id: "u1", registerNo: "723723104001", idCardNo: "   " }]);
+    assert.equal(m.get("   "), undefined);
+    assert.equal(m.get(""), undefined);
+    assert.equal(m.get("723723104001"), "u1");
+  });
+
+  it("an unknown device code resolves to nobody rather than to someone", () => {
+    const m = lookup([
+      { id: "u1", registerNo: "723723104001", idCardNo: "VSB23CS001" },
+    ]);
+    assert.equal(m.get("VSB99XX999"), undefined);
+  });
+});

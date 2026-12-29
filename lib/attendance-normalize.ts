@@ -97,17 +97,49 @@ export function buildStatusLookup(
 }
 
 /**
- * Register numbers are the join key to eSSL employee codes. Compared
- * case-insensitively with surrounding whitespace removed, because device
- * exports are not consistent about either.
+ * Resolves an eSSL employee code to a user.
+ *
+ * **The ID card number is the biometric code** — that is what the devices
+ * enrol people under, so it is the authoritative key.
+ *
+ * The register number is accepted as a fallback, but only for people who have
+ * no ID card number on file. Two rules make that safe:
+ *
+ *  - An ID card number always wins. A code that is one person's card can
+ *    never be claimed by another person's register number.
+ *  - Once someone's card number is known, their register number stops being a
+ *    key for them. Their real code is on record and it is a different string,
+ *    so a device row carrying their register number is a coincidence, not
+ *    them — and crediting it would put one student's attendance on another.
+ *
+ * The fallback exists because the card numbers are still being collected. As
+ * the column fills in, it narrows to nothing on its own.
+ *
+ * Compared case-insensitively with surrounding whitespace removed, because
+ * device exports are consistent about neither.
  */
 export function buildStudentLookup(
-  students: ReadonlyArray<{ id: string; registerNo: string }>,
+  students: ReadonlyArray<{
+    id: string;
+    registerNo: string;
+    idCardNo?: string | null;
+  }>,
 ): Map<string, string> {
   const lookup = new Map<string, string>();
+
+  // Pass 1: register numbers, for people with no card number recorded.
   for (const s of students) {
-    lookup.set(s.registerNo.trim().toUpperCase(), s.id);
+    if (s.idCardNo?.trim()) continue;
+    const key = s.registerNo.trim().toUpperCase();
+    if (key) lookup.set(key, s.id);
   }
+
+  // Pass 2: card numbers, overwriting any register number that collides.
+  for (const s of students) {
+    const key = s.idCardNo?.trim().toUpperCase();
+    if (key) lookup.set(key, s.id);
+  }
+
   return lookup;
 }
 

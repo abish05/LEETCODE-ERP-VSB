@@ -1,7 +1,7 @@
 {
   "$comment": [
     "THE SEAM. Everything the agent needs to know about eTimeTrackLite lives here.",
-    "Replace `sql` and `columns` once the real schema is confirmed — no code changes.",
+    "Replace `sql` and `columns` once the real schema is confirmed \u2014 no code changes.",
     "`sql` must accept exactly two bind parameters: :dateFrom and :dateTo (YYYY-MM-DD).",
     "`columns` maps a field this system needs to the column name your query returns."
   ],
@@ -17,5 +17,6 @@
     "deviceId": "DEVICE_ID",
     "workedHours": "WORK_TIME"
   },
-  "verified": false
+  "verified": false,
+  "_note": "sourceEmployeeCode is matched against users.idCardNo (the number on the college ID card), which is the code the eSSL devices enrol people under. A user with no idCardNo recorded is matched on registerNo instead, until the column is filled in."
 }
