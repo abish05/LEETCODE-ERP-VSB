@@ -144,17 +144,24 @@ export async function getEffectivePermissionsForRole(
     include: { permission: { select: { key: true } } },
   });
 
-  // Only fall back to defaults when the table has never been populated at all.
+  // Start from the code defaults, then let stored rows win.
+  //
+  // An absent row and a deliberately revoked one are NOT the same thing. A
+  // revocation is a stored row with granted=false, which overwrites the default
+  // below. A key with no row at all has simply never been provisioned — which
+  // is the normal state for every permission added by a deploy, because
+  // syncPermissionCatalog only runs when someone opens the permissions screen.
+  //
+  // Treating "absent" as "denied" meant each new permission was refused to
+  // every role, Super Admin included, until an administrator happened to visit
+  // that page. Whole modules were deployed and unreachable, with no error to
+  // show for it.
   const map = new Map<string, RolePermissionEntry>();
-  if (rows.length === 0) {
-    const defaults = DEFAULT_ROLE_PERMISSIONS[role];
-    for (const [key, entry] of Object.entries(defaults)) {
-      map.set(key, entry);
-    }
-  } else {
-    for (const row of rows) {
-      map.set(row.permission.key, { granted: row.granted, scope: row.scope });
-    }
+  for (const [key, entry] of Object.entries(DEFAULT_ROLE_PERMISSIONS[role])) {
+    map.set(key, entry);
+  }
+  for (const row of rows) {
+    map.set(row.permission.key, { granted: row.granted, scope: row.scope });
   }
 
   roleCache.set(role, { map, expiresAt: now + CACHE_TTL_MS });
