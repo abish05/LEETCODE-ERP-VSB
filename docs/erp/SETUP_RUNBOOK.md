@@ -141,6 +141,23 @@ curl -H "authorization: Bearer <secret>" https://controlunit.vsbcetc.org/api/att
 
 ---
 
+> **Part B is complete as of 2026-12-29** and verified end to end against the
+> live tenant. Recorded here for rotation and troubleshooting, not as work
+> still to do.
+>
+> | | |
+> |---|---|
+> | Tenant | `e2ec7f96-94e5-42c5-9d14-4c05871e2b58` |
+> | App | CONTROL UNIT Documents, `7852faf2-cd9a-4f6d-85d0-7fa9adc11f8a` |
+> | Permission | `Sites.Selected` (Application), admin consent granted |
+> | Site | `vsbcetccovai.sharepoint.com/sites/controlunit-documents` |
+> | Site grant | `write`, on that site only |
+> | Secret expires | **2027-06-27** — uploads stop that day unless rotated |
+>
+> Confirmed by direct Graph calls: the app gets `200` on the granted site and
+> `403` on every other site in the tenant, including the root. All eight checks
+> in `scripts/verify-graph-storage.ts` passed.
+
 ## Part B — SharePoint for documents
 
 The college runs Microsoft 365, not Google Workspace — mail for both
