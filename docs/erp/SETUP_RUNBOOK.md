@@ -206,7 +206,30 @@ once known, because it skips a lookup on every cold start. Configuration with
 credentials but **neither** of those is rejected rather than falling back to
 storage nobody owns.
 
-### B6. Redeploy, then verify
+### B6. Prove it works before trusting it
+
+With the four values in your shell (not yet in Vercel):
+
+```bash
+GRAPH_TENANT_ID=... GRAPH_CLIENT_ID=... GRAPH_CLIENT_SECRET=... \
+GRAPH_SITE_PATH=... npx tsx scripts/verify-graph-storage.ts
+```
+
+It authenticates, resolves the library, creates a folder twice (the second
+must not duplicate it), uploads a file, stats it, downloads it and compares
+the bytes, then recycles it. Any failure stops with the Graph status code,
+which tells you which step is wrong:
+
+| Failure | Usually means |
+|---|---|
+| step 1 | wrong tenant, client id or secret |
+| step 2 | `GRAPH_SITE_PATH` wrong, or admin consent not granted |
+| step 5 | permission is Delegated rather than Application |
+
+Run this **before** B7. A green run means the integration works; the only
+thing left is configuration.
+
+### B7. Redeploy, then verify
 
 Env changes only apply to a new deployment. Redeploy, then upload a small PDF
 from the Documents screen. Expect:
@@ -216,8 +239,9 @@ from the Documents screen. Expect:
 - the response contains **no** storage id — downloads are proxied, so the
   browser never receives one.
 
-**This has never been run against a live tenant.** The request shapes follow
-Graph v1.0 as published, but the first real upload is the first real test.
+Until `scripts/verify-graph-storage.ts` passes on your tenant, this
+integration is unproven: the request shapes follow Graph v1.0 as published,
+but nothing here has spoken to real SharePoint.
 
 ## Part C — grade bands
 
