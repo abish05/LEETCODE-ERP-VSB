@@ -75,6 +75,20 @@ interface IssueDTO {
   kind: "invalid" | "duplicate";
 }
 
+interface EnrolmentSummaryDTO {
+  enrol: number;
+  move: number;
+  alreadyCorrect: number;
+  skipped: number;
+  classesToCreate: number;
+}
+
+interface NotEnrolledDTO {
+  rowNumber: number;
+  registerNo: string;
+  reason: string;
+}
+
 interface PreviewResponse {
   action: "preview";
   mode: ImportMode;
@@ -124,6 +138,11 @@ interface PreviewResponse {
     }>;
   };
   issues: IssueDTO[];
+  enrolment: {
+    summary: EnrolmentSummaryDTO;
+    classesToCreate: string[];
+    notEnrolled: NotEnrolledDTO[];
+  } | null;
 }
 
 interface CommitResponse {
@@ -140,6 +159,15 @@ interface CommitResponse {
   failed: number;
   changedFieldCounts: Record<string, number>;
   issues: IssueDTO[];
+  enrolment: {
+    classesCreated: number;
+    enrolled: number;
+    moved: number;
+    alreadyCorrect: number;
+    notEnrolled: number;
+    error?: string;
+  } | null;
+  notEnrolledRows: NotEnrolledDTO[];
 }
 
 const MODE_OPTIONS: Array<{
@@ -492,7 +520,9 @@ export function ImportView() {
               <CardDescription>
                 In <strong>Fill missing</strong> / <strong>Update provided</strong> modes, only{" "}
                 <strong>Register No</strong> is required for existing users (e.g. upload just{" "}
-                <em>Register No + Email</em>).
+                <em>Register No + Email</em>). A student needs{" "}
+                <strong>Department + Year + Section</strong> to be placed in a class — without all
+                three they are imported but left unenrolled.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -512,6 +542,8 @@ export function ImportView() {
                       <Badge variant="destructive">required</Badge>
                     ) : required ? (
                       <Badge variant="warning">new users</Badge>
+                    ) : header === "Year" || header === "Section" ? (
+                      <Badge variant="navy">needed for class</Badge>
                     ) : (
                       <Badge variant="muted">optional</Badge>
                     )}
@@ -642,6 +674,52 @@ function PreviewPanel({
           <Tally label="Skipped" value={s.skipped} tone="muted" />
           <Tally label="Issues" value={s.duplicates + s.invalid} tone="destructive" />
         </div>
+
+        {preview.enrolment ? (
+          <div className="rounded-md border border-border bg-secondary/40 p-3">
+            <p className="mb-2 text-xs font-medium text-foreground">Class enrolment</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <Tally label="New classes" value={preview.enrolment.summary.classesToCreate} tone="navy" />
+              <Tally label="Enrol" value={preview.enrolment.summary.enrol} tone="success" />
+              <Tally label="Move section" value={preview.enrolment.summary.move} tone="warning" />
+              <Tally label="Already correct" value={preview.enrolment.summary.alreadyCorrect} tone="muted" />
+              <Tally label="Not placed" value={preview.enrolment.summary.skipped} tone="destructive" />
+            </div>
+
+            {preview.enrolment.classesToCreate.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {preview.enrolment.classesToCreate.slice(0, 24).map((label) => (
+                  <Badge key={label} variant="navy" className="text-[10px]">
+                    {label}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+
+            {preview.enrolment.notEnrolled.length > 0 ? (
+              <div className="mt-2 max-h-40 overflow-y-auto rounded border border-border bg-background">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Row</TableHead>
+                      <TableHead>Reg No</TableHead>
+                      <TableHead>Why not placed in a class</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {preview.enrolment.notEnrolled.map((row) => (
+                      <TableRow key={`${row.rowNumber}-${row.registerNo}`}>
+                        <TableCell className="tabular">{row.rowNumber}</TableCell>
+                        <TableCell className="font-mono text-xs">{row.registerNo}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{row.reason}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <Tabs defaultValue={s.toEnrich > 0 ? "enrich" : s.toCreate > 0 ? "create" : s.withConflicts > 0 ? "conflicts" : "issues"}>
           <TabsList className="flex h-auto flex-wrap gap-1">
@@ -845,6 +923,53 @@ function ImportResult({ result }: { result: CommitResponse }) {
           <Tally label="Skipped" value={result.skipped} tone="muted" />
           <Tally label="Failed" value={result.failed} tone="destructive" />
         </div>
+
+        {result.enrolment ? (
+          <div className="rounded-md border border-border bg-secondary/40 p-3">
+            <p className="mb-2 text-xs font-medium text-foreground">Class enrolment</p>
+            {result.enrolment.error ? (
+              <p className="mb-2 text-xs text-destructive">
+                Users imported, but class enrolment failed: {result.enrolment.error}. Re-run the
+                import to retry — no user data was lost.
+              </p>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <Tally label="Classes created" value={result.enrolment.classesCreated} tone="navy" />
+              <Tally label="Enrolled" value={result.enrolment.enrolled} tone="success" />
+              <Tally label="Moved section" value={result.enrolment.moved} tone="warning" />
+              <Tally label="Already correct" value={result.enrolment.alreadyCorrect} tone="muted" />
+              <Tally label="Not placed" value={result.enrolment.notEnrolled} tone="destructive" />
+            </div>
+            {result.notEnrolledRows.length > 0 ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  Show {result.notEnrolledRows.length} row
+                  {result.notEnrolledRows.length === 1 ? "" : "s"} not placed in a class
+                </summary>
+                <div className="mt-2 max-h-48 overflow-y-auto rounded border border-border bg-background">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Row</TableHead>
+                        <TableHead>Reg No</TableHead>
+                        <TableHead>Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {result.notEnrolledRows.map((row) => (
+                        <TableRow key={`${row.rowNumber}-${row.registerNo}`}>
+                          <TableCell className="tabular">{row.rowNumber}</TableCell>
+                          <TableCell className="font-mono text-xs">{row.registerNo}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{row.reason}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
 
         {succeeded > 0 ? (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/8 px-4 py-3 text-sm">

@@ -20,6 +20,7 @@ function makeExisting(overrides: Partial<ExistingUserSnapshot> = {}): ExistingUs
     email: null,
     githubUrl: "https://github.com/arun",
     linkedinUrl: null,
+    status: "ACTIVE",
     hasBoundStudentEmail: false,
     ...overrides,
   };
@@ -38,6 +39,7 @@ function makeIncoming(overrides: Partial<IncomingUserRow> = {}): IncomingUserRow
     email: null,
     githubUrl: null,
     linkedinUrl: null,
+    status: null,
     ...overrides,
   };
 }

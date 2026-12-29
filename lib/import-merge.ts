@@ -1,4 +1,4 @@
-import type { Role } from "@prisma/client";
+import type { Role, UserStatus } from "@prisma/client";
 
 /**
  * Pure field-level merge planner for Intelligent Bulk Import.
@@ -16,7 +16,8 @@ export type MergeFieldName =
   | "leetcodeUsername"
   | "email"
   | "githubUrl"
-  | "linkedinUrl";
+  | "linkedinUrl"
+  | "status";
 
 export interface IncomingUserRow {
   rowNumber: number;
@@ -30,6 +31,7 @@ export interface IncomingUserRow {
   email: string | null;
   githubUrl: string | null;
   linkedinUrl: string | null;
+  status: UserStatus | null;
 }
 
 export interface ExistingUserSnapshot {
@@ -44,6 +46,7 @@ export interface ExistingUserSnapshot {
   email: string | null;
   githubUrl: string | null;
   linkedinUrl: string | null;
+  status: UserStatus;
   /** True when StudentAccount has already bound a verified M365 email. */
   hasBoundStudentEmail?: boolean;
 }
@@ -80,6 +83,7 @@ export interface PlannedRow {
     email: string | null;
     githubUrl: string | null;
     linkedinUrl: string | null;
+    status: UserStatus;
   };
   updateData?: Partial<Record<MergeFieldName, string | null>>;
   diffs: FieldDiff[];
@@ -103,6 +107,9 @@ const ALWAYS_SENSITIVE: ReadonlySet<MergeFieldName> = new Set([
   "department",
   "role",
   "leetcodeUsername",
+  // Flipping a real person to INACTIVE removes them from every report and
+  // every sync. That is not something a stray spreadsheet cell should do.
+  "status",
 ]);
 
 function isEmpty(value: string | null | undefined): boolean {
@@ -113,7 +120,12 @@ function normalizeCompare(field: MergeFieldName, value: string | null | undefine
   if (isEmpty(value)) return "";
   const trimmed = value!.trim();
   if (field === "email" || field === "leetcodeUsername") return trimmed.toLowerCase();
-  if (field === "department" || field === "section" || field === "role") {
+  if (
+    field === "department" ||
+    field === "section" ||
+    field === "role" ||
+    field === "status"
+  ) {
     return trimmed.toUpperCase();
   }
   return trimmed;
@@ -135,6 +147,7 @@ const MERGE_FIELDS: readonly MergeFieldName[] = [
   "email",
   "githubUrl",
   "linkedinUrl",
+  "status",
 ];
 
 /**
@@ -262,6 +275,9 @@ export function computeUserMergePlan(params: {
         email: row.email ? row.email.trim().toLowerCase() : null,
         githubUrl: row.githubUrl,
         linkedinUrl: row.linkedinUrl,
+        // A new row with no Status cell is an active user — matching the
+        // column default rather than inventing a state the sheet never gave.
+        status: row.status ?? "ACTIVE",
       };
       claimedUsernames.set(createData.leetcodeUsername.toLowerCase(), row.registerNo);
       if (createData.email) claimedEmails.set(createData.email, row.registerNo);
