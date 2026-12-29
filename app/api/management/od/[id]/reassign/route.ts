@@ -52,8 +52,8 @@ export async function POST(request: NextRequest, { params }: Context) {
       return badRequest("Replacement for Stage 2 must have role STAFF.");
     }
     if (parsed.data.stage === "HOD") {
-      if (target.role !== "HOD") {
-        return badRequest("Replacement for Stage 3 must have role HOD.");
+      if (target.role !== "HOD" && target.role !== "AHOD") {
+        return badRequest("Replacement for Stage 3 must be a HOD or Assistant HOD.");
       }
       if (target.department?.toUpperCase() !== od.department.toUpperCase()) {
         return badRequest("Replacement HOD must belong to the student's department.");

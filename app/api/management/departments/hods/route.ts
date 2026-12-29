@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/departments/hods" },
   );
   if (response) return response;
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
         }),
         admin.role === "SUPER_ADMIN" || admin.role === "ADMIN"
           ? prisma.admin.findMany({
-              where: { role: "HOD", isActive: true },
+              where: { role: { in: ["HOD", "AHOD"] }, isActive: true },
               select: { id: true, name: true, email: true, department: true },
               orderBy: { name: "asc" },
             })
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     if (!target || !target.isActive) {
       return notFound("Target HOD administrator account not found or inactive.");
     }
-    if (target.role !== "HOD") {
+    if (target.role !== "HOD" && target.role !== "AHOD") {
       return badRequest("Only an active administrator with role HOD can be assigned as department HOD.");
     }
 

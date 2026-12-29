@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const where =
       admin.role === "STAFF"
         ? { assignedStaffId: admin.id, department: scope.department }
-        : admin.role === "HOD"
+        : admin.role === "HOD" || admin.role === "AHOD"
           ? { department: scope.department }
           : admin.role === "PRINCIPAL"
             ? {

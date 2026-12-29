@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/management/academic-years — list all academic years. */
 export async function GET() {
   const { response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/academic-years" },
   );
   if (response) return response;

@@ -45,7 +45,7 @@ const guidSchema = z
   )
   .transform((v) => normalizeGuid(v));
 
-const roleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"]);
+const roleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD", "STAFF"]);
 
 const deptSchema = z
   .string()

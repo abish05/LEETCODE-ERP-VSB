@@ -317,7 +317,7 @@ describe("OD Reports & Export — RBAC, route, and navigation security wiring", 
     const navSrc = readFileSync(join(root, "components/layout/nav-items.ts"), "utf8");
 
     // API guards
-    assert.match(apiSrc, /requireRole\(\s*\["SUPER_ADMIN",\s*"ADMIN",\s*"PRINCIPAL",\s*"HOD"\]/);
+    assert.match(apiSrc, /requireRole\(\s*\["SUPER_ADMIN",\s*"ADMIN",\s*"PRINCIPAL",\s*"HOD",\s*"AHOD"\]/);
     assert.match(apiSrc, /resolveDepartmentScope\(/);
     assert.match(apiSrc, /status:\s*"APPROVED"/);
     assert.match(apiSrc, /recordAuditLog\(/);
@@ -327,7 +327,7 @@ describe("OD Reports & Export — RBAC, route, and navigation security wiring", 
 
     // Page guard excludes STAFF
     assert.match(pageSrc, /getCurrentAdmin\(/);
-    assert.match(pageSrc, /hasRole\(admin\.role,\s*\["SUPER_ADMIN",\s*"ADMIN",\s*"PRINCIPAL",\s*"HOD"\]\)/);
+    assert.match(pageSrc, /hasRole\(admin\.role,\s*\["SUPER_ADMIN",\s*"ADMIN",\s*"PRINCIPAL",\s*"HOD",\s*"AHOD"\]\)/);
 
     // Sidebar nav entry matches role restriction
     assert.match(navSrc, /href:\s*"\/reports\/od"/);

@@ -21,7 +21,7 @@ type Context = { params: Promise<{ id: string }> };
 /** GET /api/management/classes/[id]/members — scoped active student roster. */
 export async function GET(_request: NextRequest, { params }: Context) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD", "STAFF"],
     { resource: "GET /api/management/classes/[id]/members" },
   );
   if (response) return response;

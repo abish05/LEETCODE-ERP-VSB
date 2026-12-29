@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/management/classes — scoped class registry with live membership & staff status. */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD", "STAFF"],
     { resource: "GET /api/management/classes" },
   );
   if (response) return response;

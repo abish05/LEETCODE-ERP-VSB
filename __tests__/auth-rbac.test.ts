@@ -167,13 +167,14 @@ describe("Entra ID claim validation (iss, tid, oid)", () => {
   });
 });
 
-describe("5-Role RBAC Matrix (SUPER_ADMIN, ADMIN, PRINCIPAL, HOD, STAFF)", () => {
-  it("defines exactly the 5 required roles", () => {
+describe("6-Role RBAC Matrix (SUPER_ADMIN, ADMIN, PRINCIPAL, HOD, AHOD, STAFF)", () => {
+  it("defines exactly the 6 required roles", () => {
     assert.deepEqual([...ADMIN_ROLES], [
       "SUPER_ADMIN",
       "ADMIN",
       "PRINCIPAL",
       "HOD",
+      "AHOD",
       "STAFF",
     ]);
   });

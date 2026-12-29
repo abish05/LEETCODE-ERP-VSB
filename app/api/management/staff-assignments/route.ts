@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/management/staff-assignments — scoped list of staff-to-class assignments + candidates. */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD", "STAFF"],
     { resource: "GET /api/management/staff-assignments" },
   );
   if (response) return response;

@@ -51,6 +51,7 @@ import {
   type OpportunityRow,
   type SubjectRow,
 } from "./campus-types";
+import { isDepartmentHead } from "@/lib/roles";
 
 function priorityBadge(priority: AnnouncementRow["priority"]) {
   if (priority === "URGENT") return "destructive" as const;
@@ -81,7 +82,7 @@ export function CampusConsole({ role }: { role: AdminRole }) {
       matchStatus: string;
       matchReason: string | null;
     }>;
-  }>(role === "HOD" ? null : "/api/management/directory-sync");
+  }>(isDepartmentHead(role) ? null : "/api/management/directory-sync");
 
   const { data: acadData, mutate: mutateAcad } = useApi<{
     subjects: SubjectRow[];
@@ -91,7 +92,7 @@ export function CampusConsole({ role }: { role: AdminRole }) {
   const { data: placeData, mutate: mutatePlace } = useApi<{
     companies: CompanyRow[];
     opportunities: OpportunityRow[];
-  }>(role === "HOD" ? null : "/api/management/placements");
+  }>(isDepartmentHead(role) ? null : "/api/management/placements");
 
   const { data: eventData, mutate: mutateEvents } = useApi<{
     events: CampusEventRow[];
@@ -226,11 +227,11 @@ export function CampusConsole({ role }: { role: AdminRole }) {
       <Tabs defaultValue="academics" className="space-y-4">
         <TabsList className="flex h-auto flex-wrap gap-1">
           <TabsTrigger value="academics"><BookOpen className="mr-1.5 size-3.5" /> Academics</TabsTrigger>
-          {role !== "HOD" ? (
+          {!isDepartmentHead(role) ? (
             <TabsTrigger value="placements"><Briefcase className="mr-1.5 size-3.5" /> Placements</TabsTrigger>
           ) : null}
           <TabsTrigger value="events"><CalendarDays className="mr-1.5 size-3.5" /> Events &amp; Notices</TabsTrigger>
-          {role !== "HOD" ? (
+          {!isDepartmentHead(role) ? (
             <TabsTrigger value="directory"><RefreshCw className="mr-1.5 size-3.5" /> M365 Directory</TabsTrigger>
           ) : null}
         </TabsList>
@@ -408,7 +409,7 @@ export function CampusConsole({ role }: { role: AdminRole }) {
         </TabsContent>
 
         {/* ── PLACEMENTS TAB ────────────────────────────────────────────── */}
-        {role !== "HOD" ? (
+        {!isDepartmentHead(role) ? (
           <TabsContent value="placements" className="space-y-4">
             {canWrite ? (
               <Card>
@@ -793,7 +794,7 @@ export function CampusConsole({ role }: { role: AdminRole }) {
         </TabsContent>
 
         {/* ── M365 DIRECTORY TAB ────────────────────────────────────────── */}
-        {role !== "HOD" ? (
+        {!isDepartmentHead(role) ? (
           <TabsContent value="directory">
             <Card>
               <CardHeader>

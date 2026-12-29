@@ -14,7 +14,7 @@ function isValidDate(value: string) {
 
 export async function GET() {
   const { response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/events" },
   );
   if (response) return response;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { getCurrentAdmin } from "@/lib/auth-guard";
-import { hasRole } from "@/lib/roles";
+import { hasRole, isDepartmentHead } from "@/lib/roles";
 
 import { OdExportView } from "./od-export-view";
 
@@ -13,13 +13,13 @@ export default async function OdReportsPage() {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login?callbackUrl=/reports/od");
 
-  if (!hasRole(admin.role, ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"])) {
+  if (!hasRole(admin.role, ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"])) {
     redirect("/access-denied?reason=insufficient_role");
   }
 
   return (
     <OdExportView
-      scopedDepartment={admin.role === "HOD" ? admin.department : null}
+      scopedDepartment={isDepartmentHead(admin.role) ? admin.department : null}
     />
   );
 }
