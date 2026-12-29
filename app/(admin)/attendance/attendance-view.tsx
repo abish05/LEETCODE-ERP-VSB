@@ -51,8 +51,31 @@ interface ReportResponse {
     department: string;
     year: string | null;
     section: string | null;
+    role: "STUDENT" | "STAFF";
+    className: string | null;
+    classId: string | null;
     summary: StudentSummary | null;
   }>;
+  filters?: {
+    role: "STUDENT" | "STAFF";
+    departments: string[];
+    classes: Array<{
+      id: string;
+      label: string;
+      department: string;
+      year: number;
+      section: string;
+      studentCount: number;
+    }>;
+    selected: {
+      department: string | null;
+      classId: string | null;
+      year: string | null;
+      section: string | null;
+    };
+  };
+  /** True for a class teacher with no class assigned to them yet. */
+  noClassesAssigned?: boolean;
 }
 
 /** IST-anchored first/last day of the current month. */
@@ -76,10 +99,36 @@ export function AttendanceView({ title, description }: { title: string; descript
   const bounds = useMemo(monthBounds, []);
   const [from, setFrom] = useState(bounds.from);
   const [to, setTo] = useState(bounds.to);
+  const [role, setRole] = useState<"STUDENT" | "STAFF">("STUDENT");
+  const [department, setDepartment] = useState("");
+  const [classId, setClassId] = useState("");
+  const [section, setSection] = useState("");
+
+  const query = useMemo(() => {
+    const p = new URLSearchParams({ from, to, role });
+    if (department) p.set("department", department);
+    // Class and section are student axes; staff hold no class membership.
+    if (role === "STUDENT") {
+      if (classId) p.set("classId", classId);
+      if (section) p.set("section", section);
+    }
+    return p.toString();
+  }, [from, to, role, department, classId, section]);
 
   const { data, error, isLoading, mutate } = useApi<ReportResponse>(
-    `/api/attendance/report?from=${from}&to=${to}`,
+    `/api/attendance/report?${query}`,
   );
+
+  // Memoised: a fresh [] each render would re-run the section memo every time.
+  const classOptions = useMemo(() => data?.filters?.classes ?? [], [data]);
+  const departmentOptions = data?.filters?.departments ?? [];
+  // Sections available within the current department choice.
+  const sectionOptions = useMemo(() => {
+    const scoped = department
+      ? classOptions.filter((c) => c.department === department)
+      : classOptions;
+    return [...new Set(scoped.map((c) => c.section))].sort();
+  }, [classOptions, department]);
 
   const students = data?.students ?? [];
   const withData = students.filter((s) => (s.summary?.countedDays ?? 0) > 0);
@@ -111,6 +160,116 @@ export function AttendanceView({ title, description }: { title: string; descript
           </>
         }
       />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-secondary/40 p-3">
+        {/* Students and staff are different populations, so they are different
+            views rather than one mixed table. */}
+        <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+          {(["STUDENT", "STAFF"] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => {
+                setRole(r);
+                setClassId("");
+                setSection("");
+              }}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition ${
+                role === r
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {r === "STUDENT" ? "Students" : "Staff"}
+            </button>
+          ))}
+        </div>
+
+        {departmentOptions.length > 1 ? (
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Department
+            <select
+              value={department}
+              onChange={(e) => {
+                setDepartment(e.target.value);
+                setClassId("");
+                setSection("");
+              }}
+              className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+            >
+              <option value="">All departments</option>
+              {departmentOptions.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {role === "STUDENT" ? (
+          <>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Class
+              <select
+                value={classId}
+                onChange={(e) => {
+                  setClassId(e.target.value);
+                  setSection("");
+                }}
+                className="h-9 min-w-[15rem] rounded-md border border-border bg-background px-2 text-sm text-foreground"
+              >
+                <option value="">All classes</option>
+                {classOptions
+                  .filter((c) => !department || c.department === department)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label} ({c.studentCount})
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            {!classId && sectionOptions.length > 0 ? (
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Section
+                <select
+                  value={section}
+                  onChange={(e) => setSection(e.target.value)}
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                >
+                  <option value="">All sections</option>
+                  {sectionOptions.map((sec) => (
+                    <option key={sec} value={sec}>{sec}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </>
+        ) : null}
+
+        {department || classId || section ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDepartment("");
+              setClassId("");
+              setSection("");
+            }}
+            className="h-9 rounded-md border border-border px-3 text-sm text-muted-foreground hover:text-foreground"
+          >
+            Clear filters
+          </button>
+        ) : null}
+      </div>
+
+      {data?.noClassesAssigned ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/8 px-4 py-2.5 text-sm">
+          <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+          <span className="text-amber-800 dark:text-amber-200">
+            No class is assigned to you yet, so there is nothing to show. Ask an
+            administrator to assign your class on the Faculty Portal.
+          </span>
+        </div>
+      ) : null}
 
       {data?.lastPublishedAt ? (
         <p className="mb-4 flex items-center gap-2 text-xs text-muted-foreground">
@@ -147,7 +306,13 @@ export function AttendanceView({ title, description }: { title: string; descript
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Students" value={students.length} icon={Users} accent="navy" loading={isLoading} />
+        <StatCard
+          label={role === "STAFF" ? "Staff" : "Students"}
+          value={students.length}
+          icon={Users}
+          accent="navy"
+          loading={isLoading}
+        />
         <StatCard
           label="Average Attendance"
           value={data?.averagePercentage === null || data?.averagePercentage === undefined ? "—" : `${data.averagePercentage}%`}
@@ -184,7 +349,7 @@ export function AttendanceView({ title, description }: { title: string; descript
               <TableRow>
                 <TableHead>Register No</TableHead>
                 <TableHead>Name</TableHead>
-                <TableHead>Class</TableHead>
+                <TableHead>{role === "STAFF" ? "Department" : "Class"}</TableHead>
                 <TableHead className="text-right">Present</TableHead>
                 <TableHead className="text-right">Absent</TableHead>
                 <TableHead className="text-right">Counted</TableHead>
@@ -198,9 +363,12 @@ export function AttendanceView({ title, description }: { title: string; descript
                   <TableCell className="font-mono text-xs">{s.registerNo}</TableCell>
                   <TableCell className="font-medium">{s.name}</TableCell>
                   <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                    {s.department}
-                    {s.year ? ` · Y${s.year}` : ""}
-                    {s.section ? `-${s.section}` : ""}
+                    {s.role === "STAFF"
+                      ? s.department
+                      : (s.className ??
+                        `${s.department}${s.year ? ` · Y${s.year}` : ""}${
+                          s.section ? `-${s.section}` : ""
+                        }`)}
                   </TableCell>
                   <TableCell className="tabular text-right">{s.summary?.presentDays ?? 0}</TableCell>
                   <TableCell className="tabular text-right">{s.summary?.absentDays ?? 0}</TableCell>
