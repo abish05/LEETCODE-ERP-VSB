@@ -118,7 +118,7 @@ export function canViewGrievance(
     return { allowed: true };
   }
 
-  if (viewer.role === "HOD") {
+  if (viewer.role === "HOD" || viewer.role === "AHOD") {
     if (!viewer.department) {
       return { allowed: false, reason: "No department assigned." };
     }

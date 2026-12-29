@@ -1,5 +1,5 @@
 /**
- * Shared 5-role RBAC definitions and pure permission helpers.
+ * Shared 6-role RBAC definitions and pure permission helpers.
  * Safe to import from both Server Components / API routes and Client Components.
  */
 export type AdminRole =
@@ -7,6 +7,7 @@ export type AdminRole =
   | "ADMIN"
   | "PRINCIPAL"
   | "HOD"
+  | "AHOD"
   | "STAFF";
 
 export const ADMIN_ROLES: readonly AdminRole[] = [
@@ -14,13 +15,26 @@ export const ADMIN_ROLES: readonly AdminRole[] = [
   "ADMIN",
   "PRINCIPAL",
   "HOD",
+  "AHOD",
   "STAFF",
 ] as const;
 
 export const DEPARTMENT_SCOPED_ROLES: readonly AdminRole[] = [
   "HOD",
+  "AHOD",
   "STAFF",
 ] as const;
+
+/**
+ * True for the roles that run a department: the Head and their Assistant.
+ *
+ * They are deliberately interchangeable at every department boundary, so this
+ * is one named check rather than `role === "HOD" || role === "AHOD"` repeated
+ * across the codebase — the shape that let AHOD be forgotten somewhere.
+ */
+export function isDepartmentHead(role: AdminRole | string): boolean {
+  return role === "HOD" || role === "AHOD";
+}
 
 export const INSTITUTION_WIDE_ROLES: readonly AdminRole[] = [
   "SUPER_ADMIN",
@@ -70,6 +84,14 @@ export const ROLE_META: Record<
     scopeLabel: "Assigned department",
     badgeVariant: "warning",
   },
+  AHOD: {
+    label: "Assistant HOD",
+    shortLabel: "AHOD",
+    description:
+      "Deputy to the Head of Department. Same department-scoped view as the HOD, and authorised to decide at the HOD stage of OD approval — every decision records who actually made it.",
+    scopeLabel: "Assigned department",
+    badgeVariant: "warning",
+  },
   STAFF: {
     label: "Staff",
     shortLabel: "Staff",
@@ -92,12 +114,19 @@ export function isSuperAdmin(role: AdminRole | undefined | null): boolean {
   return role === "SUPER_ADMIN";
 }
 
+/**
+ * Both of these read from DEPARTMENT_SCOPED_ROLES rather than repeating the
+ * list. Hardcoding it is how a newly added role silently becomes
+ * institution-wide: resolveDepartmentScope asks isDepartmentScoped whether to
+ * pin someone to their department, and a `false` here means every department.
+ * Adding a role to the list above is now enough.
+ */
 export function isDepartmentScoped(role: AdminRole | undefined | null): boolean {
-  return role === "HOD" || role === "STAFF";
+  return role != null && DEPARTMENT_SCOPED_ROLES.includes(role);
 }
 
 export function requiresDepartment(role: AdminRole | undefined | null): boolean {
-  return role === "HOD" || role === "STAFF";
+  return role != null && DEPARTMENT_SCOPED_ROLES.includes(role);
 }
 
 export function isInstitutionWide(role: AdminRole | undefined | null): boolean {

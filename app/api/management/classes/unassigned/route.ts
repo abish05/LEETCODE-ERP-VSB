@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/classes/unassigned" },
   );
   if (response) return response;

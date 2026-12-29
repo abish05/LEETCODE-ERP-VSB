@@ -48,6 +48,7 @@ export async function GET() {
       ADMIN: {},
       PRINCIPAL: {},
       HOD: {},
+      AHOD: {},
       STAFF: {},
     };
 
@@ -79,7 +80,7 @@ export async function GET() {
 }
 
 const patchSchema = z.object({
-  role: z.enum(["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "STAFF"]),
+  role: z.enum(["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD", "STAFF"]),
   permissionKey: z.string().trim().min(3).max(80),
   granted: z.boolean(),
   scope: z.enum(["OWN", "ASSIGNED", "DEPARTMENT", "INSTITUTION"]),

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/management/assignments/history — scoped immutable history + CSV export. */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/assignments/history" },
   );
   if (response) return response;

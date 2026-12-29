@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/management/assignments — lists active faculty-student assignments. */
 export async function GET(request: NextRequest) {
   const { admin, response } = await requireRole(
-    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"],
+    ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"],
     { resource: "GET /api/management/assignments" },
   );
   if (response) return response;

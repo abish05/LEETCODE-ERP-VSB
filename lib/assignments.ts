@@ -176,7 +176,7 @@ export async function resolveStudentODRouting(
       where: {
         department: cls.department,
         isActive: true,
-        admin: { isActive: true, role: "HOD" },
+        admin: { isActive: true, role: { in: ["HOD", "AHOD"] } },
       },
       orderBy: [{ isActing: "desc" }, { effectiveFrom: "desc" }],
       include: {

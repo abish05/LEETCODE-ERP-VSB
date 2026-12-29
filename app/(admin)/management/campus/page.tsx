@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function ManagementCampusPage() {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login?callbackUrl=/management/campus");
-  if (!hasRole(admin.role, ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD"])) {
+  if (!hasRole(admin.role, ["SUPER_ADMIN", "ADMIN", "PRINCIPAL", "HOD", "AHOD"])) {
     redirect("/access-denied?reason=insufficient_role");
   }
 

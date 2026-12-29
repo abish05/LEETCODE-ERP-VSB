@@ -44,6 +44,10 @@ enum AdminRole {
   ADMIN
   PRINCIPAL
   HOD
+  /// Assistant Head of Department. Department-scoped like HOD, and authorised
+  /// to act in the HOD stage of the OD approval chain — the approval record
+  /// names whoever actually decided, so accountability survives.
+  AHOD
   STAFF
 }
 

@@ -88,7 +88,9 @@ export const OD_STAGE_ROLES: Readonly<
   Record<"PENDING_STAFF" | "PENDING_HOD" | "PENDING_PRINCIPAL", readonly AdminRole[]>
 > = {
   PENDING_STAFF: ["STAFF"],
-  PENDING_HOD: ["HOD"],
+  // The Assistant HOD deputises at stage 3 — see resolveODDecisionTransition,
+  // which is where this is actually enforced.
+  PENDING_HOD: ["HOD", "AHOD"],
   PENDING_PRINCIPAL: ["PRINCIPAL"],
 };
 
@@ -238,11 +240,14 @@ export function resolveODDecisionTransition(params: {
 
   if (currentStatus === "PENDING_HOD") {
     if (!isSuperAdmin) {
-      if (actorRole !== "HOD") {
+      // The Assistant HOD is a deputy with the same stage-3 authority. The
+      // approval record names whoever actually decided, so this widens who may
+      // decide without blurring who did.
+      if (actorRole !== "HOD" && actorRole !== "AHOD") {
         return {
           ok: false,
           status: 403,
-          error: "Stage 3 requires the department HOD approver.",
+          error: "Stage 3 requires the department HOD or Assistant HOD.",
         };
       }
       if (
