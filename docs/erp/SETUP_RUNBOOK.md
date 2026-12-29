@@ -95,7 +95,7 @@ The fields that must be produced:
 
 | Field | Meaning |
 |---|---|
-| `sourceEmployeeCode` | must match `User.registerNo` in CONTROL UNIT |
+| `sourceEmployeeCode` | must match `User.idCardNo` (the ID card number, which is the biometric code). Matches `User.registerNo` instead only while someone has no card number on file. |
 | `attendanceDate` | `YYYY-MM-DD` |
 | `originalStatus` | the raw eSSL code, unmodified |
 | `sourceName`, `sourceDepartment` | optional, for reconciliation |

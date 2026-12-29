@@ -79,7 +79,7 @@ schema is a config edit, not a code change. The contract it must satisfy:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `sourceEmployeeCode` | yes | must join to `User.registerNo` |
+| `sourceEmployeeCode` | yes | joins to `User.idCardNo` — the number on the college ID card, which is the code the eSSL devices enrol people under. Falls back to `User.registerNo` only for people who have no card number recorded yet. |
 | `attendanceDate` | yes | `YYYY-MM-DD` |
 | `originalStatus` | yes | raw eSSL code |
 | `sourceName`, `sourceDepartment`, `firstPunch`, `lastPunch`, `deviceId`, `workedHours` | no | retained if present |

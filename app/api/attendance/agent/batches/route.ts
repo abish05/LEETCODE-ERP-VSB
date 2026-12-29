@@ -80,7 +80,11 @@ export async function POST(request: NextRequest) {
 
     const [mappings, students, priorHashes] = await Promise.all([
       prisma.attendanceStatusMapping.findMany(),
-      prisma.user.findMany({ select: { id: true, registerNo: true } }),
+      prisma.user.findMany({
+        // idCardNo is the biometric code the devices enrol people under;
+        // registerNo only backs up those who have no card recorded yet.
+        select: { id: true, registerNo: true, idCardNo: true },
+      }),
       prisma.attendanceStagingRow.findMany({
         where: { jobId: job.id },
         select: { sourceRowHash: true },
