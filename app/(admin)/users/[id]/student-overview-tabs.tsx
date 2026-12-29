@@ -36,6 +36,10 @@ export interface StudentOverviewDTO {
     lastLoginAt: string | null;
     activatedAt: string | null;
     bio: string | null;
+    idCardNo: string | null;
+    /** ISO `YYYY-MM-DD`. */
+    dateOfBirth: string | null;
+    phone: string | null;
     githubUrl: string | null;
     linkedinUrl: string | null;
     classLabel: string | null;
@@ -171,6 +175,24 @@ function fmtDate(iso: string | null | undefined) {
   return Number.isNaN(d.getTime())
     ? "—"
     : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+/**
+ * A birth date is a plain calendar date, not a moment. Formatting its parts
+ * directly keeps it off the timezone: `new Date("2005-03-15")` is UTC
+ * midnight, which renders as the 14th anywhere west of Greenwich.
+ */
+function fmtDob(iso: string | null | undefined) {
+  if (!iso) return "—";
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "—";
+  const months = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  const monthIdx = Number(m[2]) - 1;
+  if (monthIdx < 0 || monthIdx > 11) return "—";
+  return `${m[3]} ${months[monthIdx]} ${m[1]}`;
 }
 
 function statusVariant(status: string): "success" | "warning" | "destructive" | "navy" | "muted" {
@@ -378,6 +400,28 @@ export function ProfilesTabContent({ overview }: { overview: StudentOverviewDTO 
             <p className="mt-1 truncate font-medium">{account.primaryStaff?.name ?? "Unassigned"}</p>
           </div>
         </div>
+        {account.idCardNo || account.dateOfBirth || account.phone ? (
+          <div className="mt-3 grid gap-3 border-t border-border pt-3 text-xs sm:grid-cols-3">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                ID Card Roll No
+              </p>
+              <p className="mt-1 font-mono font-medium">{account.idCardNo ?? "—"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Date of Birth
+              </p>
+              <p className="mt-1 font-medium">{fmtDob(account.dateOfBirth)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Phone
+              </p>
+              <p className="mt-1 font-mono font-medium">{account.phone ?? "—"}</p>
+            </div>
+          </div>
+        ) : null}
         {account.bio ? (
           <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
             <strong className="text-foreground">Bio:</strong> {account.bio}

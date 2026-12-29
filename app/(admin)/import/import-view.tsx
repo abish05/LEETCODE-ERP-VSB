@@ -522,7 +522,9 @@ export function ImportView() {
                 <strong>Register No</strong> is required for existing users (e.g. upload just{" "}
                 <em>Register No + Email</em>). A student needs{" "}
                 <strong>Department + Year + Section</strong> to be placed in a class — without all
-                three they are imported but left unenrolled.
+                three they are imported but left unenrolled.{" "}
+                <strong>ID Card Roll No</strong> is the number on the college ID card, not the
+                register number — keep both columns.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -544,6 +546,8 @@ export function ImportView() {
                       <Badge variant="warning">new users</Badge>
                     ) : header === "Year" || header === "Section" ? (
                       <Badge variant="navy">needed for class</Badge>
+                    ) : header === "ID Card Roll No" ? (
+                      <Badge variant="outline">unique</Badge>
                     ) : (
                       <Badge variant="muted">optional</Badge>
                     )}

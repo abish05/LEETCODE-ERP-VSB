@@ -415,6 +415,18 @@ model User {
   linkedinUrl      String?
   status           UserStatus @default(ACTIVE)
 
+  /// Personal details collected through bulk import. Optional on every row —
+  /// an import that omits them must never blank out what is already stored.
+  dateOfBirth DateTime? @db.Date
+  /// Ten digits, no country code. Normalised on the way in so "+91 98765
+  /// 43210" and "09876543210" cannot become two different people's numbers.
+  phone       String?
+  /// The number printed on the college ID card, distinct from registerNo
+  /// (the university enrolment number). Unique because it identifies one
+  /// person: two students sharing it would merge into one record wherever it
+  /// is used as a key.
+  idCardNo    String?   @unique
+
   // Denormalised "latest known" values — keeps list/report queries fast.
   totalSolved     Int       @default(0)
   easySolved      Int       @default(0)
