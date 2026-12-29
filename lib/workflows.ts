@@ -260,11 +260,15 @@ export function resolveODDecisionTransition(params: {
           error: "Only the HOD of the student's department can approve Stage 3.",
         };
       }
-      if (assignedHodId && assignedHodId !== actorId) {
+      // An Assistant HOD never holds the department's HOD post, so a request
+      // routed to the HOD would be unreachable to them and their stage-3
+      // authority would be authority on paper only. The department check above
+      // has already run, so an AHOD reaching here belongs to this department.
+      if (assignedHodId && assignedHodId !== actorId && actorRole !== "AHOD") {
         return {
           ok: false,
           status: 403,
-          error: "Only the assigned department HOD for this request can act on Stage 3.",
+          error: "Only the assigned department HOD, or their Assistant, can act on Stage 3.",
         };
       }
     }

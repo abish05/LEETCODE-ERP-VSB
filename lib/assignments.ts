@@ -176,7 +176,9 @@ export async function resolveStudentODRouting(
       where: {
         department: cls.department,
         isActive: true,
-        admin: { isActive: true, role: { in: ["HOD", "AHOD"] } },
+        // The post is held by the HOD alone; the Assistant deputises for
+        // approvals without holding it.
+        admin: { isActive: true, role: "HOD" },
       },
       orderBy: [{ isActing: "desc" }, { effectiveFrom: "desc" }],
       include: {
